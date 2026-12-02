@@ -149,17 +149,35 @@ runs:
       shell: bash
       run: corepack enable
 
-    - name: Install protoc for generating rust bindings of protobuf APIs (non-Windows)
+    - name: Install protoc from official release (macOS)
+      if: ${{ inputs.target_os == 'macos' }}
+      shell: bash
+      # 与 Windows 固定为同一版本，避免 Homebrew 更新触发无关包迁移和源码构建。
+      run: |
+        set -euo pipefail
+        protoc_version=25.1
+        protoc_dir="$RUNNER_TEMP/protoc-$protoc_version"
+        protoc_archive="$RUNNER_TEMP/protoc-$protoc_version-osx-universal_binary.zip"
+        curl --fail --location --retry 3 \
+          "https://github.com/protocolbuffers/protobuf/releases/download/v$protoc_version/protoc-$protoc_version-osx-universal_binary.zip" \
+          --output "$protoc_archive"
+        mkdir -p "$protoc_dir"
+        unzip -q -o "$protoc_archive" -d "$protoc_dir"
+        echo "$protoc_dir/bin" >> "$GITHUB_PATH"
+        echo "PROTOC=$protoc_dir/bin/protoc" >> "$GITHUB_ENV"
+        "$protoc_dir/bin/protoc" --version
+
+    - name: Install protoc for generating rust bindings of protobuf APIs (Linux/WASM)
       id: install_protoc
-      if: ${{ inputs.target_os != 'windows' }}
+      if: ${{ inputs.target_os != 'windows' && inputs.target_os != 'macos' }}
       # Install protoc for generating rust bindings of protobuf APIs.
       uses: ConorMacBride/install-package@3e7ad059e07782ee54fa35f827df52aae0626f30 # v1
       with:
         brew: protobuf
         choco: protoc
 
-    - name: Fail if protoc install did not succeed (non-Windows)
-      if: ${{ inputs.target_os != 'windows' && steps.install_protoc.outcome == 'failure' }}
+    - name: Fail if protoc install did not succeed (Linux/WASM)
+      if: ${{ inputs.target_os != 'windows' && inputs.target_os != 'macos' && steps.install_protoc.outcome == 'failure' }}
       shell: bash
       run: |
         echo "::error::protoc install step failed on ${{ inputs.target_os }}"

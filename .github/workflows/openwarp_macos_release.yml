@@ -13,6 +13,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  HOMEBREW_NO_AUTO_UPDATE: "1"
   CONFIG_FILE: ".github/workflows/release_configurations.json"
   CHANNEL: oss
   HOMEBREW_TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'LeoYoung-code/homebrew-openwarp' }}
