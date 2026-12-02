@@ -91,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ needs.prepare_metadata.outputs.release_branch }}
+          ref: ${{ github.sha }}
 
       - uses: ./.github/actions/prepare_environment
         with:
@@ -154,6 +154,7 @@ jobs:
         with:
           name: ${{ needs.prepare_metadata.outputs.release_name }}
           tag_name: ${{ needs.prepare_metadata.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
           body: ${{ needs.prepare_metadata.outputs.release_body }}
           draft: false
           prerelease: false
