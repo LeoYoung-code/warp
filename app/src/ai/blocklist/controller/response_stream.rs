@@ -686,8 +686,9 @@ fn resolve_lrc_subagent_params(
     // 若 `target_task_id` 是尚未升级为 Server 的 Optimistic CLI subagent,
     // BYOP 必须走 subagent spawn/upgrade 路径先把前置消息写到 root 并升级该 subtask;
     // 否则直接对 Optimistic subtask 发 `AddMessagesToTask` 会确定性失败(`TaskNotInitialized`)。
-    let target_task =
-        conversation.get_task(&crate::ai::agent::task::TaskId::new(target_task_id.to_owned()));
+    let target_task = conversation.get_task(&crate::ai::agent::task::TaskId::new(
+        target_task_id.to_owned(),
+    ));
     let optimistic_cli_subagent_block_id = target_task.and_then(|task| {
         (task.id().to_string() != root_task_id && task.source().is_none())
             .then(|| task.cli_subagent_block_id())
@@ -743,8 +744,12 @@ mod tests {
                     params.lrc_should_spawn_subagent = false;
                     params.lrc_command_id = None;
 
-                    let (should_spawn, command_id) =
-                        resolve_lrc_subagent_params(conversation, &root_task_id, &subtask_id, &params);
+                    let (should_spawn, command_id) = resolve_lrc_subagent_params(
+                        conversation,
+                        &root_task_id,
+                        &subtask_id,
+                        &params,
+                    );
                     (root_task_id, subtask_id, should_spawn, command_id)
                 });
 

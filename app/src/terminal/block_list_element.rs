@@ -5070,18 +5070,24 @@ mod tests {
         let origin = Point::from_vec2f(vec2f(10., 20.), ZIndex::Normal(1));
         let size = vec2f(360., 120.);
 
-        assert!(!should_dispatch_to_cli_subagent_view(&StubSubagentElement {
-            origin: None,
-            size: None,
-        }));
-        assert!(!should_dispatch_to_cli_subagent_view(&StubSubagentElement {
-            origin: None,
-            size: Some(size),
-        }));
-        assert!(!should_dispatch_to_cli_subagent_view(&StubSubagentElement {
-            origin: Some(origin),
-            size: None,
-        }));
+        assert!(!should_dispatch_to_cli_subagent_view(
+            &StubSubagentElement {
+                origin: None,
+                size: None,
+            }
+        ));
+        assert!(!should_dispatch_to_cli_subagent_view(
+            &StubSubagentElement {
+                origin: None,
+                size: Some(size),
+            }
+        ));
+        assert!(!should_dispatch_to_cli_subagent_view(
+            &StubSubagentElement {
+                origin: Some(origin),
+                size: None,
+            }
+        ));
         assert!(should_dispatch_to_cli_subagent_view(&StubSubagentElement {
             origin: Some(origin),
             size: Some(size),

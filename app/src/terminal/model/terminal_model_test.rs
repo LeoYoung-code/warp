@@ -970,10 +970,9 @@ fn test_aborted_ssh_bootstrap_recovers_to_bootstrapped_parent_session() {
     });
 
     let emitted: Vec<_> = std::iter::from_fn(|| event_rx.try_recv().ok()).collect();
-    assert!(emitted.iter().any(|event| matches!(
-        event,
-        Event::Handler(HandlerEvent::BootstrapRecovered)
-    )));
+    assert!(emitted
+        .iter()
+        .any(|event| matches!(event, Event::Handler(HandlerEvent::BootstrapRecovered))));
     assert!(emitted.iter().any(|event| matches!(
         event,
         Event::BlockMetadataReceived(meta) if meta.is_done_bootstrapping
@@ -1013,8 +1012,8 @@ fn test_aborted_subshell_bootstrap_without_command_finished_recovers_to_parent()
         .with_terminal_events_tx(event_tx)
         .build();
     let mut terminal = TerminalModel::mock(None, Some(event_proxy));
-    let hostname =
-        crate::terminal::model::session::get_local_hostname().unwrap_or_else(|_| "localhost".to_string());
+    let hostname = crate::terminal::model::session::get_local_hostname()
+        .unwrap_or_else(|_| "localhost".to_string());
 
     terminal.init_shell(InitShellValue {
         shell: "bash".into(),
@@ -1037,10 +1036,9 @@ fn test_aborted_subshell_bootstrap_without_command_finished_recovers_to_parent()
     });
 
     let emitted: Vec<_> = std::iter::from_fn(|| event_rx.try_recv().ok()).collect();
-    assert!(emitted.iter().any(|event| matches!(
-        event,
-        Event::Handler(HandlerEvent::BootstrapRecovered)
-    )));
+    assert!(emitted
+        .iter()
+        .any(|event| matches!(event, Event::Handler(HandlerEvent::BootstrapRecovered))));
     assert!(terminal.is_active_block_bootstrapped());
     assert_eq!(
         terminal.block_list().active_block().bootstrap_stage(),
@@ -1068,10 +1066,9 @@ fn test_aborted_ssh_before_init_shell_clears_pending_ssh_on_parent_precmd() {
     });
 
     let emitted: Vec<_> = std::iter::from_fn(|| event_rx.try_recv().ok()).collect();
-    assert!(emitted.iter().any(|event| matches!(
-        event,
-        Event::Handler(HandlerEvent::BootstrapRecovered)
-    )));
+    assert!(emitted
+        .iter()
+        .any(|event| matches!(event, Event::Handler(HandlerEvent::BootstrapRecovered))));
     assert!(!terminal.has_pending_ssh_session());
     assert!(terminal.block_list().is_bootstrapped());
     assert_eq!(
