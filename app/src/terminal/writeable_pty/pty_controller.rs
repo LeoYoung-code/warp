@@ -77,6 +77,29 @@ impl NativeShellCompletionsState {
     fn is_awaiting_prompt(&self) -> bool {
         matches!(self, Self::AwaitingPrompt { .. })
     }
+
+    fn results_sender(&self) -> &Sender<Vec<ShellCompletion>> {
+        match self {
+            Self::AwaitingPrompt { results_tx, .. } | Self::AwaitingResults { results_tx } => {
+                results_tx
+            }
+        }
+    }
+}
+
+/// 仅清理指定通道对应的请求，返回是否需要中断仍在读取输入的 Shell widget。
+fn cancel_native_completion_request(
+    pending_writes: &mut VecDeque<PtyWrite>,
+    in_flight: &mut Option<NativeShellCompletionsState>,
+    results_tx: &Sender<Vec<ShellCompletion>>,
+) -> bool {
+    pending_writes.retain(|write| {
+        !matches!(write, PtyWrite::RunNativeShellCompletions(state)
+            if state.results_sender().same_channel(results_tx))
+    });
+    in_flight
+        .take_if(|state| state.results_sender().same_channel(results_tx))
+        .is_some_and(|state| state.is_awaiting_prompt())
 }
 
 enum TmuxControlMode {
@@ -178,7 +201,7 @@ impl<T: EventLoopSender> PtyController<T> {
                 }
             }
             ModelEvent::CompletionsFinished(data) => {
-                let Some(NativeShellCompletionsState::AwaitingResults { results_tx }) = me.in_flight_native_completions_state.take() else {
+                let Some(NativeShellCompletionsState::AwaitingResults { results_tx }) = me.in_flight_native_completions_state.take_if(|state| !state.is_awaiting_prompt()) else {
                     log::warn!("Received CompletionsFinished event but didn't have a channel to send results over!");
                     return;
                 };
@@ -188,7 +211,7 @@ impl<T: EventLoopSender> PtyController<T> {
                 let Some(NativeShellCompletionsState::AwaitingPrompt {
                     buffer_text,
                     results_tx,
-                }) = me.in_flight_native_completions_state.take() else {
+                }) = me.in_flight_native_completions_state.take_if(|state| state.is_awaiting_prompt()) else {
                     log::warn!("Received SendCompletionsPrompt event but didn't have a prompt to send!");
                     return;
                 };
@@ -761,6 +784,32 @@ impl<T: EventLoopSender> PtyController<T> {
         results_tx: async_channel::Sender<Vec<ShellCompletion>>,
         ctx: &mut ModelContext<Self>,
     ) {
+        // UI 超时、取消或关闭后接收端会被丢弃。按通道身份释放 PTY，避免等待 P 标记时永久拒写。
+        let cancellation_tx = results_tx.clone();
+        let _ = ctx.spawn(
+            async move {
+                cancellation_tx.closed().await;
+                cancellation_tx
+            },
+            |controller, results_tx, ctx| {
+                let interrupt_widget = cancel_native_completion_request(
+                    &mut controller.pending_writes,
+                    &mut controller.in_flight_native_completions_state,
+                    &results_tx,
+                );
+                if interrupt_widget {
+                    // 这里仍独占输入阶段，普通命令尚在队列中，因此不会中断用户命令。
+                    controller.send_write_to_event_loop(
+                        PtyWrite::Bytes {
+                            bytes: vec![escape_sequences::C0::ETX].into(),
+                        },
+                        ctx,
+                    );
+                }
+                controller.execute_next_queued_write(ctx);
+            },
+        );
+
         // Make sure we only have a single pending native shell completions
         // request at a time by dropping any existing ones from the queue.
         self.pending_writes
@@ -860,3 +909,7 @@ pub enum EventLoopSendError {
 pub trait EventLoopSender: 'static {
     fn send(&self, message: Message) -> Result<(), EventLoopSendError>;
 }
+
+#[cfg(test)]
+#[path = "pty_controller_native_completion_tests.rs"]
+mod native_completion_tests;

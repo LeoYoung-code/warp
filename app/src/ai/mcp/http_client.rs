@@ -4,6 +4,8 @@ use reqwest::header::HeaderMap;
 
 type ReqwestHttpTransport = rmcp::transport::StreamableHttpClientTransport<reqwest::Client>;
 
+const MCP_USER_AGENT: &str = "Zap-MCP-Client/1.0";
+
 /// Builds a `HeaderMap` from a `HashMap<String, String>` of user-provided headers.
 ///
 /// Invalid header names or values are skipped.
@@ -19,6 +21,8 @@ pub fn build_client_with_headers(
     let header_map = build_header_map(headers);
 
     reqwest::Client::builder()
+        // 先设置默认身份，用户配置的 User-Agent 可以覆盖它。
+        .user_agent(MCP_USER_AGENT)
         .default_headers(header_map)
         .build()
         .map_err(|e| {

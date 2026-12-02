@@ -7,6 +7,8 @@
 use super::integration_tests;
 
 integration_tests! {
+    // 验证大文件分批布局后的打开、编辑与终端响应。
+    test_imported_large_file_remains_editable,
     test_add_many_sessions,
     test_ctrl_tab_session_switching,
     test_hover_over_menu,

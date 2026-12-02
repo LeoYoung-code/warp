@@ -17,7 +17,7 @@ use super::{Engine, Match, SearchConfig};
 
 #[test]
 fn test_search_cjk_literal() {
-    // CJK literal search
+    // 按字符计数：匹配前有 20 个字符，缓冲区起始标记再占 1 个字符。
     App::test((), |mut app| async move {
         let (buffer, _selection) = Buffer::mock_from_markdown(
             "Zap 是基于 Zap 的社区分支，保留账户与同步能力。",
@@ -35,7 +35,7 @@ fn test_search_cjk_literal() {
                     skip_hidden: false,
                     hidden_ranges: None,
                 },
-                [(27, 29, "账户")],
+                [(21, 23, "账户")],
             );
         });
     });

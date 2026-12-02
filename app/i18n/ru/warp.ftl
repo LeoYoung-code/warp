@@ -3680,3 +3680,8 @@ workflow-enum-variants = Варианты
 quit-warning-dont-save = Не сохранять
 quit-warning-show-running-processes = Показать запущенные процессы
 quit-warning-save-changes-title = Сохранить изменения?
+
+settings-features-builtin-completions = Встроенное автодополнение
+settings-features-builtin-completions-description = Сначала использовать встроенные описания команд.
+settings-features-native-completions = Автодополнение оболочки
+settings-features-native-completions-description = Использовать дополнения оболочки, если встроенные не дали результатов. Запускается по клавише дополнения, а не во время ввода.

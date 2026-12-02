@@ -80,6 +80,7 @@ use crate::terminal::input::suggestions_mode_model::{
 };
 use crate::terminal::input::terminal_message_bar::TerminalInputMessageBar;
 use crate::terminal::input::user_query::{UserQueryMenuEvent, UserQueryMenuView};
+use crate::terminal::model::completions::ShellCompletion;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::package_installers::command_at_cursor_has_common_package_installer_prefix;
 use crate::terminal::prompt_render_helper::should_render_ps1_prompt;
@@ -235,6 +236,7 @@ use std::{
     borrow::Cow,
     collections::HashMap,
     fmt::Write,
+    future::Future,
     ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
@@ -248,7 +250,7 @@ use warp_completer::util::parse_current_commands_and_tokens;
 use warp_completer::{
     completer::{
         self, CompleterOptions, CompletionContext, CompletionsFallbackStrategy, Description, Match,
-        MatchStrategy, MatchType, PathSeparators, SuggestionResults,
+        MatchStrategy, MatchType, MatchedSuggestion, PathSeparators, SuggestionResults,
     },
     meta::{HasSpan, Spanned},
     parsers::{simple::command_at_cursor_position, LiteCommand},
@@ -1962,6 +1964,86 @@ pub fn init(app: &mut AppContext) {
 pub enum CompletionsTrigger {
     Keybinding,
     AsYouType,
+}
+
+/// 根据用户设置与当前输入条件选择补全来源。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CompletionSources {
+    None,
+    WarpOnly,
+    NativeOnly,
+    WarpThenNative,
+}
+
+fn resolve_completion_sources(
+    feature_enabled: bool,
+    is_ai_input: bool,
+    is_multiline: bool,
+    trigger: CompletionsTrigger,
+    shell_supports_native: bool,
+    warp_enabled: bool,
+    native_enabled: bool,
+) -> CompletionSources {
+    // AI 输入始终只由内建补全器提供文件路径，不交给 Shell 解析。
+    if is_ai_input || !feature_enabled {
+        return CompletionSources::WarpOnly;
+    }
+    let native_eligible = native_enabled
+        && shell_supports_native
+        && !is_multiline
+        && trigger != CompletionsTrigger::AsYouType;
+    match (warp_enabled, native_eligible) {
+        (true, true) => CompletionSources::WarpThenNative,
+        (true, false) => CompletionSources::WarpOnly,
+        (false, true) => CompletionSources::NativeOnly,
+        (false, false) => CompletionSources::None,
+    }
+}
+
+/// Shell 未响应或连接断开时结束等待，交给文件路径补全兜底。
+async fn receive_native_shell_completions(
+    results_rx: async_channel::Receiver<Vec<ShellCompletion>>,
+    deadline: impl Future<Output = ()>,
+) -> Option<Vec<ShellCompletion>> {
+    match futures::future::select(Box::pin(results_rx.recv()), Box::pin(deadline)).await {
+        futures::future::Either::Left((result, _)) => result.ok(),
+        futures::future::Either::Right(((), _)) => None,
+    }
+}
+
+fn native_shell_suggestion_results(
+    shell_results: Vec<ShellCompletion>,
+    buffer_text: &str,
+    cursor_position: usize,
+) -> SuggestionResults {
+    let before_cursor = &buffer_text[..cursor_position];
+    let token_start = before_cursor
+        .rfind(char::is_whitespace)
+        .map(|pos| pos + buffer_text[pos..].chars().next().unwrap().len_utf8())
+        .unwrap_or_default();
+    // 原生协议只有候选名称，不能重建引号、转义或目录前缀，交给既有路径补全。
+    let suggestions = if before_cursor.contains(['\'', '"', '\\'])
+        || before_cursor[token_start..].contains('/')
+    {
+        Vec::new()
+    } else {
+        shell_results
+            .into_iter()
+            .map(|result| {
+                let mut suggestion = MatchedSuggestion::from(result);
+                suggestion.suggestion.replacement = ShellFamily::Posix
+                    .escape(suggestion.replacement())
+                    .into_owned()
+                    .into();
+                suggestion
+            })
+            .collect()
+    };
+    SuggestionResults {
+        replacement_span: (token_start, cursor_position).into(),
+        suggestions,
+        match_strategy: MatchStrategy::Fuzzy,
+    }
 }
 
 /// Represents whether the input editor should render the subshell flag.
@@ -10467,7 +10549,7 @@ impl Input {
         }
     }
 
-    /// _Asynchronously_ generates completions by calling into the completer.
+    /// 异步生成补全；内建规则无结果时才请求 Shell，避免无用的 PTY 操作。
     #[allow(clippy::too_many_arguments)]
     fn run_completions_async(
         &mut self,
@@ -10480,80 +10562,75 @@ impl Input {
         ctx: &mut ViewContext<'_, Input>,
     ) {
         let buffer_text = self.buffer_text(ctx);
-
-        // The 'ForceNativeShellCompletions' user pref can be used to unconditionally
-        // generate and show native shell completion results (i.e. regardless of whether or
-        // not we have completion results via completion specs).
-        let force_native_shell_completions = ctx
+        let input_type = self.ai_input_model.as_ref(ctx).input_type();
+        // 保留旧版私有偏好的显式原生补全覆盖行为。
+        let force_native = ctx
             .private_user_preferences()
             .read_value("ForceNativeShellCompletions")
             .ok()
             .flatten()
-            .and_then(|s| s.parse().ok())
+            .and_then(|value| value.parse().ok())
             .unwrap_or(false);
-
-        let use_native_shell_completions = (FeatureFlag::NativeShellCompletions.is_enabled() || force_native_shell_completions)
-            && completion_context
-                .session
-                .shell()
-                .supports_native_shell_completions()
-            // For now, don't use native shell completions for multi-line commands.
-            && !buffer_text.contains('\n');
-
-        let fallback_strategy = match completions_trigger {
-            CompletionsTrigger::Keybinding if !use_native_shell_completions => {
-                CompletionsFallbackStrategy::FilePaths
-            }
-            _ => CompletionsFallbackStrategy::None,
+        let sources = {
+            let settings = InputSettings::as_ref(ctx);
+            resolve_completion_sources(
+                FeatureFlag::NativeShellCompletions.is_enabled() || force_native,
+                input_type.is_ai(),
+                buffer_text.contains('\n'),
+                completions_trigger,
+                completion_context
+                    .session
+                    .shell()
+                    .supports_native_shell_completions(),
+                *settings.warp_completions_enabled && !force_native,
+                *settings.native_shell_completions_enabled || force_native,
+            )
         };
-
-        if self.is_completions_while_typing_turned_on(ctx) {
-            if let Some(last_abort_handle) = self.completions_abort_handle.take() {
-                last_abort_handle.abort();
+        if self.is_completions_while_typing_turned_on(ctx) || sources == CompletionSources::None {
+            if let Some(handle) = self.completions_abort_handle.take() {
+                handle.abort();
             }
         }
-
-        let input_type = self.ai_input_model.as_ref(ctx).input_type();
-
-        // Don't trigger completions if the last character typed is whitespace, in AI input mode.
-        // The user is likely typing in a natural language word at this point, not a filepath.
-        if input_type.is_ai()
-            && completions_trigger == CompletionsTrigger::AsYouType
-            && before_cursor_text.ends_with(char::is_whitespace)
+        if sources == CompletionSources::None
+            || (input_type.is_ai()
+                && completions_trigger == CompletionsTrigger::AsYouType
+                && before_cursor_text.ends_with(char::is_whitespace))
         {
             return;
         }
-
         let Some(session_id) = self.completer_data().active_block_session_id() else {
             return;
         };
         let session_env_vars = self.sessions.read(ctx, |sessions, _| {
             sessions.get_env_vars_for_session(session_id)
         });
-
         let cursor_position = cursor_position.as_usize();
-        let native_results_fut = if use_native_shell_completions {
-            // If we're using native shell completions, construct a future that
-            // will be resolved with any completions data provided by the shell.
-            let (results_tx, results_rx) = async_channel::unbounded();
-            ctx.dispatch_typed_action(&TerminalAction::RunNativeShellCompletions {
-                buffer_text: buffer_text[0..cursor_position].to_owned(),
-                results_tx,
-            });
-            async move { results_rx.recv().await.ok() }.boxed()
-        } else {
-            // If not, we can immediately say that there are no completion
-            // results from the shell.
-            futures::future::ready(None).boxed()
-        };
-
+        if sources == CompletionSources::NativeOnly {
+            self.dispatch_native_shell_completions(
+                buffer_text,
+                cursor_position,
+                matcher,
+                completion_context,
+                session_env_vars,
+                completions_trigger,
+                editor_snapshot,
+                ctx,
+            );
+            return;
+        }
+        let use_native = sources == CompletionSources::WarpThenNative;
+        let fallback_strategy =
+            if !use_native && completions_trigger == CompletionsTrigger::Keybinding {
+                CompletionsFallbackStrategy::FilePaths
+            } else {
+                CompletionsFallbackStrategy::None
+            };
         let completion_session = completion_context.session.clone();
-
         let abort_handle = ctx
             .spawn_abortable(
                 async move {
-                    let suggestions = completer::suggestions(
-                        before_cursor_text.as_str(),
+                    let mut suggestions = completer::suggestions(
+                        &before_cursor_text,
                         cursor_position,
                         session_env_vars.as_ref(),
                         CompleterOptions {
@@ -10565,49 +10642,134 @@ impl Input {
                         &completion_context,
                     )
                     .await;
-
-                    let suggestions = match suggestions {
-                        Some(s) if !s.suggestions.is_empty() && !force_native_shell_completions => {
-                            Some(s)
-                        }
-                        _ => native_results_fut.await.map(|results| {
-                            let suggestions = results.into_iter().map(Into::into).collect_vec();
-
-                            let token_end = cursor_position;
-                            // Within the section of the buffer from the start
-                            // to the end of this token...
-                            let token_start = buffer_text[0..token_end]
-                                // Find the last whitespace char before the token end.
-                                .rfind(char::is_whitespace)
-                                // If we find one, the token start is the next char.
-                                .map(|pos| pos + 1)
-                                // Otherwise, the start is the beginning of the buffer.
-                                .unwrap_or_default();
-
-                            SuggestionResults {
-                                replacement_span: (token_start, token_end).into(),
-                                suggestions,
-                                match_strategy: MatchStrategy::Fuzzy,
-                            }
-                        }),
-                    };
-
-                    (suggestions, completions_trigger, editor_snapshot)
+                    // 即使命令规则存在但未产出候选，手动补全仍可回退到文件路径。
+                    if !use_native
+                        && !input_type.is_ai()
+                        && completions_trigger == CompletionsTrigger::Keybinding
+                        && suggestions
+                            .as_ref()
+                            .is_none_or(|results| results.suggestions.is_empty())
+                    {
+                        suggestions = completer::suggestions(
+                            &before_cursor_text,
+                            cursor_position,
+                            session_env_vars.as_ref(),
+                            CompleterOptions {
+                                match_strategy: matcher,
+                                fallback_strategy: CompletionsFallbackStrategy::FilePaths,
+                                suggest_file_path_completions_only: true,
+                                parse_quotes_as_literals: false,
+                            },
+                            &completion_context,
+                        )
+                        .await;
+                    }
+                    (suggestions, completion_context, session_env_vars)
                 },
-                |input, (suggestions, completions_trigger, editor_model), ctx| {
-                    input.handle_completion_suggestions_results(
-                        suggestions,
-                        completions_trigger,
-                        editor_model,
-                        ctx,
-                    )
+                move |input, (suggestions, completion_context, session_env_vars), ctx| {
+                    if use_native
+                        && suggestions
+                            .as_ref()
+                            .is_none_or(|results| results.suggestions.is_empty())
+                    {
+                        input.dispatch_native_shell_completions(
+                            buffer_text,
+                            cursor_position,
+                            matcher,
+                            completion_context,
+                            session_env_vars,
+                            completions_trigger,
+                            editor_snapshot,
+                            ctx,
+                        );
+                    } else {
+                        input.handle_completion_suggestions_results(
+                            suggestions,
+                            completions_trigger,
+                            editor_snapshot,
+                            ctx,
+                        );
+                    }
                 },
                 move |_, _| {
                     completion_session.cancel_active_commands();
                 },
             )
             .abort_handle();
+        self.completions_abort_handle = Some(abort_handle);
+    }
 
+    #[allow(clippy::too_many_arguments)]
+    fn dispatch_native_shell_completions(
+        &mut self,
+        buffer_text: String,
+        cursor_position: usize,
+        matcher: MatchStrategy,
+        completion_context: SessionContext,
+        session_env_vars: Option<HashMap<String, String>>,
+        completions_trigger: CompletionsTrigger,
+        editor_snapshot: EditorSnapshot,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let current_snapshot = self
+            .editor
+            .read(ctx, |editor, ctx| editor.snapshot_model(ctx));
+        if current_snapshot.text() != editor_snapshot.text()
+            || current_snapshot.selections() != editor_snapshot.selections()
+        {
+            return;
+        }
+        let (results_tx, results_rx) = async_channel::unbounded();
+        ctx.dispatch_typed_action(&TerminalAction::RunNativeShellCompletions {
+            buffer_text: buffer_text[..cursor_position].to_owned(),
+            results_tx,
+        });
+        let completion_session = completion_context.session.clone();
+        let abort_handle = ctx
+            .spawn_abortable(
+                async move {
+                    let native = receive_native_shell_completions(
+                        results_rx,
+                        warpui::r#async::Timer::after(Duration::from_secs(10)).map(|_| ()),
+                    )
+                    .await
+                    .map(|results| {
+                        native_shell_suggestion_results(results, &buffer_text, cursor_position)
+                    });
+                    let suggestions = match native {
+                        Some(results) if !results.suggestions.is_empty() => Some(results),
+                        // Shell 空结果或通道断开时均回退，避免只留下空菜单。
+                        Some(_) | None => {
+                            completer::suggestions(
+                                &buffer_text[..cursor_position],
+                                cursor_position,
+                                session_env_vars.as_ref(),
+                                CompleterOptions {
+                                    match_strategy: matcher,
+                                    fallback_strategy: CompletionsFallbackStrategy::FilePaths,
+                                    suggest_file_path_completions_only: true,
+                                    parse_quotes_as_literals: false,
+                                },
+                                &completion_context,
+                            )
+                            .await
+                        }
+                    };
+                    suggestions
+                },
+                move |input, suggestions, ctx| {
+                    input.handle_completion_suggestions_results(
+                        suggestions,
+                        completions_trigger,
+                        editor_snapshot,
+                        ctx,
+                    );
+                },
+                move |_, _| {
+                    completion_session.cancel_active_commands();
+                },
+            )
+            .abort_handle();
         self.completions_abort_handle = Some(abort_handle);
     }
 

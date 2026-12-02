@@ -6996,3 +6996,213 @@ fn test_custom_terminal_page_scroll_binding_applies_when_prompt_is_focused() {
         });
     });
 }
+
+mod completion_source_policy_tests {
+    use super::super::{
+        native_shell_suggestion_results, receive_native_shell_completions,
+        resolve_completion_sources, CompletionSources, CompletionsTrigger,
+    };
+    use crate::terminal::model::completions::ShellCompletion;
+
+    #[test]
+    fn explicit_settings_select_each_completion_source() {
+        for (builtin, native, expected) in [
+            (true, true, CompletionSources::WarpThenNative),
+            (true, false, CompletionSources::WarpOnly),
+            (false, true, CompletionSources::NativeOnly),
+            (false, false, CompletionSources::None),
+        ] {
+            assert_eq!(
+                resolve_completion_sources(
+                    true,
+                    false,
+                    false,
+                    CompletionsTrigger::Keybinding,
+                    true,
+                    builtin,
+                    native
+                ),
+                expected,
+            );
+        }
+    }
+
+    #[test]
+    fn ai_and_disabled_feature_keep_builtin_path_completion() {
+        for builtin in [true, false] {
+            for native in [true, false] {
+                assert_eq!(
+                    resolve_completion_sources(
+                        true,
+                        true,
+                        false,
+                        CompletionsTrigger::Keybinding,
+                        true,
+                        builtin,
+                        native
+                    ),
+                    CompletionSources::WarpOnly,
+                );
+                assert_eq!(
+                    resolve_completion_sources(
+                        false,
+                        false,
+                        false,
+                        CompletionsTrigger::Keybinding,
+                        true,
+                        builtin,
+                        native
+                    ),
+                    CompletionSources::WarpOnly,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn typing_multiline_and_unsupported_shell_never_dispatch_native() {
+        for (multiline, trigger, supported) in [
+            (false, CompletionsTrigger::AsYouType, true),
+            (true, CompletionsTrigger::Keybinding, true),
+            (false, CompletionsTrigger::Keybinding, false),
+        ] {
+            assert_eq!(
+                resolve_completion_sources(true, false, multiline, trigger, supported, true, true),
+                CompletionSources::WarpOnly,
+            );
+            assert_eq!(
+                resolve_completion_sources(true, false, multiline, trigger, supported, false, true),
+                CompletionSources::None,
+            );
+        }
+    }
+
+    #[test]
+    fn native_replacement_span_handles_unicode_whitespace_and_midline_cursor() {
+        let buffer = "命令\u{3000}文件 trailing";
+        let cursor = buffer.find(" trailing").unwrap();
+        let results = native_shell_suggestion_results(
+            vec![ShellCompletion::new("文件夹".to_owned())],
+            buffer,
+            cursor,
+        );
+        assert_eq!(results.replacement_span.start(), "命令\u{3000}".len());
+        assert_eq!(results.replacement_span.end(), cursor);
+        assert_eq!(results.suggestions[0].replacement(), "文件夹");
+    }
+
+    #[test]
+    fn native_input_requiring_shell_context_defers_to_path_fallback() {
+        for (buffer, candidate) in [
+            ("zz_custom \"two w", "two words"),
+            ("zz_custom 'two w", "two words"),
+            (r"zz_custom two\ w", "two words"),
+            ("cat \"two words\" fi", "two words"),
+            ("cat 'two words' fi", "two words"),
+            ("cat ./subdir/fi", "file.txt"),
+            ("cat subdir/fi", "file.txt"),
+        ] {
+            let results = native_shell_suggestion_results(
+                vec![ShellCompletion::new(candidate.to_owned())],
+                buffer,
+                buffer.len(),
+            );
+            assert_eq!(
+                results.suggestions.len(),
+                0,
+                "需要 Shell 上下文的输入应交给路径补全，不能插入损坏的原生候选：{buffer:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn native_unquoted_candidates_escape_shell_characters_and_preserve_display() {
+        for (candidate, expected_replacement) in [
+            ("two words", r"two\ words"),
+            ("semi;pipe|dollar$glob*", r"semi\;pipe\|dollar\$glob\*"),
+            ("quote'\"slash\\name", r#"quote\'\"slash\\name"#),
+        ] {
+            let results = native_shell_suggestion_results(
+                vec![ShellCompletion::new(candidate.to_owned())],
+                "zz_custom t",
+                "zz_custom t".len(),
+            );
+            assert_eq!(results.suggestions.len(), 1);
+            assert_eq!(results.suggestions[0].replacement(), expected_replacement);
+            assert_eq!(results.suggestions[0].display(), candidate);
+        }
+    }
+
+    #[test]
+    fn native_simple_and_unicode_candidates_keep_replacement_and_display() {
+        for candidate in ["src", "文件夹", "path/to/目录/"] {
+            let results = native_shell_suggestion_results(
+                vec![ShellCompletion::new(candidate.to_owned())],
+                "cmd f",
+                "cmd f".len(),
+            );
+            assert_eq!(results.suggestions.len(), 1);
+            assert_eq!(results.replacement_span.start(), "cmd ".len());
+            assert_eq!(results.replacement_span.end(), "cmd f".len());
+            assert_eq!(results.suggestions[0].replacement(), candidate);
+            assert_eq!(results.suggestions[0].display(), candidate);
+        }
+    }
+
+    #[test]
+    fn native_completion_keeps_unquoted_word_before_quoted_suffix() {
+        let buffer = "cmd fo \"later quoted\"";
+        let cursor = "cmd fo".len();
+        let results = native_shell_suggestion_results(
+            vec![ShellCompletion::new("folder".to_owned())],
+            buffer,
+            cursor,
+        );
+        assert_eq!(results.suggestions.len(), 1);
+        assert_eq!(results.replacement_span.start(), "cmd ".len());
+        assert_eq!(results.replacement_span.end(), cursor);
+        assert_eq!(results.suggestions[0].replacement(), "folder");
+        assert_eq!(results.suggestions[0].display(), "folder");
+    }
+
+    #[test]
+    fn empty_native_reply_preserves_empty_results_for_path_fallback() {
+        let results = native_shell_suggestion_results(Vec::new(), "git x", 5);
+        assert!(results.suggestions.is_empty());
+        assert_eq!(results.replacement_span.start(), 4);
+        assert_eq!(results.replacement_span.end(), 5);
+    }
+
+    #[test]
+    fn native_timeout_and_disconnection_allow_fallback_without_waiting() {
+        let (_sender, receiver) = async_channel::unbounded();
+        assert!(
+            warpui::r#async::block_on(receive_native_shell_completions(receiver, async {}))
+                .is_none()
+        );
+        let (sender, receiver) = async_channel::unbounded();
+        drop(sender);
+        assert!(warpui::r#async::block_on(receive_native_shell_completions(
+            receiver,
+            futures::future::pending()
+        ))
+        .is_none());
+    }
+
+    #[test]
+    fn native_reply_wins_before_deadline() {
+        let (sender, receiver) = async_channel::unbounded();
+        sender
+            .try_send(vec![ShellCompletion::new("src".to_owned())])
+            .unwrap();
+        let results = warpui::r#async::block_on(receive_native_shell_completions(
+            receiver,
+            futures::future::pending(),
+        ))
+        .unwrap();
+        assert_eq!(
+            native_shell_suggestion_results(results, "s", 1).suggestions[0].replacement(),
+            "src"
+        );
+    }
+}

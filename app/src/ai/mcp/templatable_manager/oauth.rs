@@ -17,6 +17,8 @@ use warp_core::channel::ChannelState;
 use warpui::ModelSpawner;
 use warpui_extras::secure_storage::AppContextExt as _;
 
+use crate::ai::mcp::http_client::build_client_with_headers;
+
 use super::{MCPServerState, TemplatableMCPServerManager};
 use {crate::ai::mcp::FileBasedMCPManager, warpui::SingletonEntity};
 
@@ -207,8 +209,11 @@ pub enum CallbackResult {
 /// re-authenticate (e.g. re-log in).
 pub async fn make_authenticated_client(
     resource_url: &str,
+    headers: &HashMap<String, String>,
     auth_context: AuthContext,
 ) -> Result<(AuthClient<reqwest::Client>, bool), AuthError> {
+    let http_client = build_client_with_headers(headers)
+        .map_err(|err| AuthError::InternalError(err.to_string()))?;
     let AuthContext {
         oauth_result_rx,
         spawner,
@@ -253,7 +258,7 @@ pub async fn make_authenticated_client(
             //
             // As such, if we have an access token for a GitHub server, we must assume it's valid.
             if provider.as_ref().is_some_and(|p| p.issuer == GITHUB_ISSUER) {
-                return Ok((AuthClient::new(reqwest::Client::new(), auth_manager), false));
+                return Ok((AuthClient::new(http_client, auth_manager), false));
             }
 
             // Else, make sure we have an up-to-date access token.
@@ -271,7 +276,7 @@ pub async fn make_authenticated_client(
             .await;
             match auth_manager.refresh_token().await {
                 Ok(_) => {
-                    return Ok((AuthClient::new(reqwest::Client::new(), auth_manager), false));
+                    return Ok((AuthClient::new(http_client, auth_manager), false));
                 }
                 Err(e) => {
                     log::warn!("Failed to refresh token: {e:#}");
@@ -429,7 +434,7 @@ pub async fn make_authenticated_client(
 
     install_persisting_credential_store(&mut am, client_secret, spawner, uuid).await;
 
-    Ok((AuthClient::new(reqwest::Client::new(), am), true))
+    Ok((AuthClient::new(http_client, am), true))
 }
 
 impl TemplatableMCPServerManager {

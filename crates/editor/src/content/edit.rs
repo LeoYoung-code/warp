@@ -4,6 +4,7 @@ use std::{
     mem,
     ops::Range,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use anyhow::{Result, anyhow};
@@ -166,7 +167,8 @@ pub struct EditDelta {
     /// the first character after it.
     pub old_offset: Range<CharOffset>,
     /// Content of the lines that have been changed.
-    pub new_lines: Vec<StyledBufferBlock>,
+    /// 共享文本块，避免多个编辑视图克隆同一份大文件内容。
+    pub new_lines: Arc<Vec<StyledBufferBlock>>,
 }
 
 /// Render Delta that has its content laid out into TextFrames.
@@ -480,11 +482,42 @@ impl LayOutArgs {
     }
 }
 
+// 同时按任务数和字符数限制并行布局，超大单任务独占一批。
+const MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK: usize = 64;
+const MAX_LAYOUT_CONTENT_CHARS_PER_PARALLEL_CHUNK: usize = 64 * 1024;
+
+fn chunk_layout_tasks<'a, T>(
+    tasks: Vec<(LayoutTask<'a>, T, usize)>,
+) -> Vec<Vec<(LayoutTask<'a>, T)>> {
+    let mut chunks = Vec::new();
+    let mut current_chunk = Vec::new();
+    let mut current_chars = 0usize;
+
+    for (task, metadata, content_chars) in tasks {
+        if !current_chunk.is_empty()
+            && (current_chunk.len() >= MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK
+                || current_chars.saturating_add(content_chars)
+                    > MAX_LAYOUT_CONTENT_CHARS_PER_PARALLEL_CHUNK)
+        {
+            chunks.push(mem::take(&mut current_chunk));
+            current_chars = 0;
+        }
+        current_chars = current_chars.saturating_add(content_chars);
+        current_chunk.push((task, metadata));
+    }
+
+    if !current_chunk.is_empty() {
+        chunks.push(current_chunk);
+    }
+
+    chunks
+}
+
 impl EditDelta {
     /// Lay out the given EditDelta into TextFrames.
     /// If hidden_lines is provided, lines within hidden ranges will be laid out as BlockItem::Hidden.
     pub fn layout_delta(
-        self,
+        &self,
         layout: &TextLayout,
         document_path: Option<&Path>,
         layout_options: RenderLayoutOptions,
@@ -499,7 +532,7 @@ impl EditDelta {
         // First, build a Vec of layout tasks with information about whether they're hidden
         let layout_tasks: Vec<_> = self
             .new_lines
-            .into_iter()
+            .iter()
             .filter_map(|block| {
                 let content_length = block.content_length();
                 if content_length == CharOffset::zero() {
@@ -514,40 +547,53 @@ impl EditDelta {
                     );
                     let is_hidden = hidden_ranges.contains(&current_offset);
                     current_offset += content_length;
-                    Some((task, is_hidden))
+                    Some((task, is_hidden, content_length.as_usize()))
                 }
             })
             .collect();
 
         let last_task = layout_tasks.len().saturating_sub(1);
 
-        // Then, run each task in parallel, collecting (a) the laid out BlockItems and (b) whether
-        // or not the last item ends with a newline.
-        let (block_items, has_trailing_newline): (Vec<_>, Last<_>) = layout_tasks
-            .into_par_iter()
-            .enumerate()
-            .filter_map(|(idx, (task, is_hidden))| {
-                let location = if idx == 0 {
-                    BlockLocation::Start
-                } else if idx >= last_task {
-                    BlockLocation::End
-                } else {
-                    BlockLocation::Middle
-                };
+        // 分批串行推进，每批内部并行，限制同时存活的布局临时对象。
+        let mut block_items = Vec::with_capacity(layout_tasks.len());
+        let mut has_trailing_newline = None;
+        let mut chunk_start = 0;
 
-                match task.run(layout, location, is_hidden) {
-                    Ok(result) => Some(result),
-                    Err(e) => {
-                        log::error!(
-                            "Failed to lay out BlockItem at offset {:?}: {:?}",
-                            self.old_offset,
-                            e
-                        );
-                        None
+        for chunk in chunk_layout_tasks(layout_tasks) {
+            let chunk_len = chunk.len();
+            let (chunk_items, chunk_trailing_newline): (Vec<_>, Last<_>) = chunk
+                .into_par_iter()
+                .enumerate()
+                .filter_map(|(local_idx, (task, is_hidden))| {
+                    let idx = chunk_start + local_idx;
+                    let location = if idx == 0 {
+                        BlockLocation::Start
+                    } else if idx >= last_task {
+                        BlockLocation::End
+                    } else {
+                        BlockLocation::Middle
+                    };
+
+                    match task.run(layout, location, is_hidden) {
+                        Ok(result) => Some(result),
+                        Err(e) => {
+                            log::error!(
+                                "Failed to lay out BlockItem at offset {:?}: {:?}",
+                                self.old_offset,
+                                e
+                            );
+                            None
+                        }
                     }
-                }
-            })
-            .unzip();
+                })
+                .unzip();
+
+            block_items.extend(chunk_items);
+            if let Some(trailing_newline) = chunk_trailing_newline.into_inner() {
+                has_trailing_newline = Some(trailing_newline);
+            }
+            chunk_start += chunk_len;
+        }
 
         // Iterate through block_items, and collapse adjacent Hidden items.
         let block_items = block_items.into_iter().fold(Vec::new(), |mut acc, item| {
@@ -568,7 +614,7 @@ impl EditDelta {
         // Trailing newline is default to true. This default value is used when
         // edit delta has no new line, which means one or multiple entire lines have
         // been deleted. We should still leave a trailing newline in this case.
-        let has_trailing_newline = has_trailing_newline.into_inner().unwrap_or(true);
+        let has_trailing_newline = has_trailing_newline.unwrap_or(true);
         let rich_text_styles = layout.rich_text_styles();
 
         LaidOutRenderDelta {
@@ -593,9 +639,10 @@ pub fn layout_temporary_blocks(
     blocks: Vec<TemporaryBlock>,
     layout: &TextLayout,
 ) -> HashMap<LineCount, Vec<BlockItem>> {
-    let layout_tasks = blocks
+    let layout_tasks: Vec<_> = blocks
         .into_iter()
         .map(|block| {
+            let content_chars = block.content.chars().count();
             (
                 LayoutTask::temporary_block(
                     block.content,
@@ -603,46 +650,57 @@ pub fn layout_temporary_blocks(
                     block.inline_text_decorations,
                 ),
                 block.insert_before,
+                content_chars,
             )
         })
-        .collect_vec();
+        .collect();
 
     let last_task = layout_tasks.len().saturating_sub(1);
 
-    let results: Vec<_> = layout_tasks
-        .into_par_iter()
-        .enumerate()
-        .filter_map(|(idx, (task, line_count))| {
-            let location = if idx == 0 {
-                BlockLocation::Start
-            } else if idx >= last_task {
-                BlockLocation::End
-            } else {
-                BlockLocation::Middle
-            };
+    let mut results = Vec::with_capacity(layout_tasks.len());
+    let mut chunk_start = 0;
 
-            match task.run(layout, location, false) {
-                Ok(result) => Some((line_count, result.0)),
-                Err(e) => {
-                    log::error!("Failed to lay out temporary blocks: {e:?}");
-                    None
+    for chunk in chunk_layout_tasks(layout_tasks) {
+        let chunk_len = chunk.len();
+        let chunk_results: Vec<_> = chunk
+            .into_par_iter()
+            .enumerate()
+            .filter_map(|(local_idx, (task, line_count))| {
+                let idx = chunk_start + local_idx;
+                let location = if idx == 0 {
+                    BlockLocation::Start
+                } else if idx >= last_task {
+                    BlockLocation::End
+                } else {
+                    BlockLocation::Middle
+                };
+
+                match task.run(layout, location, false) {
+                    Ok(result) => Some((line_count, result.0)),
+                    Err(e) => {
+                        log::error!("Failed to lay out temporary blocks: {e:?}");
+                        None
+                    }
                 }
-            }
-        })
-        .collect();
+            })
+            .collect();
+
+        results.extend(chunk_results);
+        chunk_start += chunk_len;
+    }
 
     results.into_iter().into_group_map()
 }
 
 /// A unit of work for parallel layout of an edit.
-enum LayoutTask {
+enum LayoutTask<'a> {
     /// An embedded item, which is laid out on the main thread so that it can access
     /// [`AppContext`].
     Embed(Box<dyn LaidOutEmbeddedItem>),
     /// A text block, which will be laid out in parallel.
-    Text(StyledTextBlock),
+    Text(&'a StyledTextBlock),
     MermaidDiagram {
-        text_block: StyledTextBlock,
+        text_block: &'a StyledTextBlock,
         asset_source: AssetSource,
         config: ImageBlockConfig,
     },
@@ -663,10 +721,10 @@ enum LayoutTask {
     },
 }
 
-impl LayoutTask {
+impl<'a> LayoutTask<'a> {
     /// Convert a block of styled content to the possibly-parallelizable layout work it requires.
     fn from_styled_block(
-        content: StyledBufferBlock,
+        content: &'a StyledBufferBlock,
         layout: &TextLayout,
         layout_options: RenderLayoutOptions,
         app: &AppContext,
@@ -849,7 +907,7 @@ fn calculate_hidden_block_line_count(
 /// were no paragraphs. So a `Result` is returned for now so that we can bubble
 /// up the error and add appropriate logging. See CLD-2093.
 fn layout_text_block(
-    text_block: StyledTextBlock,
+    text_block: &StyledTextBlock,
     layout: &TextLayout,
     location: BlockLocation,
     is_hidden: bool,
@@ -857,7 +915,7 @@ fn layout_text_block(
     if is_hidden {
         // If all text is hidden, return a BlockItem::Hidden without doing any layout
         let content_length = text_block.content_length;
-        let line_count = calculate_hidden_block_line_count(&text_block, location);
+        let line_count = calculate_hidden_block_line_count(text_block, location);
         return Ok((
             BlockItem::Hidden(HiddenBlockConfig::new(
                 line_count.into(),
@@ -882,7 +940,7 @@ fn layout_text_block(
     // Accumulator for the current line (paragraph) of text.
     let mut active_line = LayOutArgs::new();
     // Accumulator for fully laid-out paragraphs.
-    let mut paragraphs = Vec::with_capacity(estimate_paragraph_count(&text_block));
+    let mut paragraphs = Vec::with_capacity(estimate_paragraph_count(text_block));
 
     let rich_text_styles = layout.rich_text_styles();
     let spacing = rich_text_styles
@@ -1042,14 +1100,14 @@ fn layout_text_block(
 }
 
 fn layout_mermaid_diagram_block(
-    text_block: StyledTextBlock,
+    text_block: &StyledTextBlock,
     asset_source: AssetSource,
     config: ImageBlockConfig,
     location: BlockLocation,
     is_hidden: bool,
 ) -> Result<(BlockItem, bool)> {
     if is_hidden {
-        let line_count = calculate_hidden_block_line_count(&text_block, location);
+        let line_count = calculate_hidden_block_line_count(text_block, location);
         return Ok((
             BlockItem::Hidden(HiddenBlockConfig::new(
                 line_count.into(),
@@ -1076,7 +1134,7 @@ fn layout_mermaid_diagram_block(
 }
 
 fn layout_table_block(
-    text_block: StyledTextBlock,
+    text_block: &StyledTextBlock,
     layout: &TextLayout,
     spacing: BlockSpacing,
 ) -> Result<BlockItem> {

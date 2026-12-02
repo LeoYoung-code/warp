@@ -20,6 +20,27 @@ use super::model::{BlockSpacing, ParagraphStyles, RenderState, RichTextStyles};
 
 const HYPERLINK_UNDERLINE_COLOR: u32 = 0x7aa6daff;
 
+// 仅截断排版输入，原始缓冲区与字符偏移仍保持完整。
+const MAX_LAYOUT_LINE_CHARS: usize = 2 * 1024 * 1024;
+fn truncate_text_for_layout(text: &str) -> &str {
+    if text.len() <= MAX_LAYOUT_LINE_CHARS {
+        return text;
+    }
+    match text.char_indices().nth(MAX_LAYOUT_LINE_CHARS) {
+        Some((truncate_at, _)) => &text[..truncate_at],
+        None => text,
+    }
+}
+fn clamp_style_runs_for_layout(
+    style_runs: &[(Range<usize>, StyleAndFont)],
+) -> Vec<(Range<usize>, StyleAndFont)> {
+    style_runs
+        .iter()
+        .filter(|(range, _)| range.start < MAX_LAYOUT_LINE_CHARS)
+        .map(|(range, style)| (range.start..range.end.min(MAX_LAYOUT_LINE_CHARS), *style))
+        .collect()
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct InlineTextLayoutInput {
     pub text: String,
@@ -115,10 +136,13 @@ impl<'a> TextLayout<'a> {
                 paragraph_style.line_height_ratio,
             ));
         }
+        let shaped_text = truncate_text_for_layout(text);
+        let clamped_style_runs =
+            (shaped_text.len() < text.len()).then(|| clamp_style_runs_for_layout(style_runs));
         self.layout_cache.layout_text(
-            text,
+            shaped_text,
             paragraph_style.line_style(),
-            style_runs,
+            clamped_style_runs.as_deref().unwrap_or(style_runs),
             max_width,
             f32::MAX,
             alignment,
@@ -139,6 +163,7 @@ impl<'a> TextLayout<'a> {
             &paragraph_styles,
             &TextStylesWithMetadata::default().for_placeholder(),
         );
+        let text = truncate_text_for_layout(text);
         let style_runs = &[(0..text.chars().count(), style_and_font)];
         self.layout_cache.layout_line(
             text,
@@ -311,3 +336,7 @@ pub(crate) fn markdown_inline_to_text_and_style_runs(
 
     InlineTextLayoutInput { text, style_runs }
 }
+
+#[cfg(test)]
+#[path = "layout_tests.rs"]
+mod tests;

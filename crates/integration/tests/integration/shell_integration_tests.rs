@@ -10,6 +10,15 @@
 use super::integration_tests;
 
 integration_tests! {
+    // 验证 Zsh 原生补全与 CLI Agent 识别，测试内部会检查 Shell 类型。
+    #[cfg(unix)]
+    test_imported_native_completion_sources,
+    #[cfg(unix)]
+    test_imported_native_completion_without_compinit,
+    #[cfg(unix)]
+    test_imported_native_completion_error_fallback,
+    #[cfg(unix)]
+    test_imported_cli_agent_auth_detection,
     // Test command execution works.
     test_single_command,
     // Test shell process terminates when session is closed.

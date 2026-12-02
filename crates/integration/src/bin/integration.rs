@@ -117,6 +117,11 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     }
 
     // Add new tests here
+    register_test!(test_imported_native_completion_sources);
+    register_test!(test_imported_native_completion_without_compinit);
+    register_test!(test_imported_native_completion_error_fallback);
+    register_test!(test_imported_cli_agent_auth_detection);
+    register_test!(test_imported_large_file_remains_editable);
     register_test!(test_single_command);
     register_test!(test_add_and_close_session);
     register_test!(test_add_many_sessions);

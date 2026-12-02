@@ -359,7 +359,7 @@ impl Buffer {
             delta: Some(EditDelta {
                 precise_deltas,
                 old_offset: replacement_range.old_range,
-                new_lines,
+                new_lines: new_lines.into(),
             }),
             anchor_updates,
         }

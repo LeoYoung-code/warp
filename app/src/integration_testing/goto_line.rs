@@ -42,6 +42,29 @@ pub fn goto_line_confirm(app: &mut App, window_id: WindowId, input: &str) {
     });
 }
 
+/// 检查已打开文件的完整缓冲区内容，避免将生产编辑器类型暴露给测试 crate。
+pub fn assert_file_editor_text(expected: String) -> AssertionCallback {
+    Box::new(move |app, window_id| {
+        let actual = app
+            .views_of_type::<CodeEditorView>(window_id)
+            .and_then(|views| {
+                views.iter().find_map(|view| {
+                    view.read(app, |editor, ctx| {
+                        let model = editor.model.as_ref(ctx);
+                        (model.line_count(ctx) > 1)
+                            .then(|| model.buffer().as_ref(ctx).text().into_string())
+                    })
+                })
+            });
+        async_assert!(
+            actual.as_deref() == Some(expected.as_str()),
+            "编辑器应保留完整内容：预期 {} 字节，实际 {:?} 字节",
+            expected.len(),
+            actual.as_ref().map(String::len)
+        )
+    })
+}
+
 pub fn assert_goto_line_dialog_is_open(expected: bool) -> AssertionCallback {
     Box::new(move |app, window_id| {
         let views = app.views_of_type::<GoToLineView>(window_id);

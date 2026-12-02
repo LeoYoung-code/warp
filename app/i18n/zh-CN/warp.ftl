@@ -3659,3 +3659,8 @@ cloud-sync-gist-error-request = 网络请求失败: { $detail }
 cloud-sync-gist-error-not-found = Gist 未找到
 cloud-sync-gist-error-no-token = Token 未配置
 cloud-sync-gist-error-api = API 错误: { $status } { $body }
+
+settings-features-builtin-completions = 内建补全
+settings-features-builtin-completions-description = 优先使用内建的命令补全规则。
+settings-features-native-completions = Shell 原生补全
+settings-features-native-completions-description = 内建补全没有结果时使用 Shell 补全。原生补全仅在按下补全快捷键时运行，不随输入触发。

@@ -3745,3 +3745,8 @@ cloud-sync-gist-error-request = Network request failed: { $detail }
 cloud-sync-gist-error-not-found = Gist not found
 cloud-sync-gist-error-no-token = Token is not configured
 cloud-sync-gist-error-api = API error: { $status } { $body }
+
+settings-features-builtin-completions = Built-in completions
+settings-features-builtin-completions-description = Use bundled command specifications first.
+settings-features-native-completions = Native shell completions
+settings-features-native-completions-description = Use shell completions when built-in completions have no suggestions. Native completions run only when requested, not while typing.

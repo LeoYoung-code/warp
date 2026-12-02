@@ -3577,3 +3577,8 @@ cloud-sync-gist-error-request = ネットワークリクエストに失敗しま
 cloud-sync-gist-error-not-found = Gist が見つかりません
 cloud-sync-gist-error-no-token = トークンが設定されていません
 cloud-sync-gist-error-api = API エラー: { $status } { $body }
+
+settings-features-builtin-completions = 組み込み補完
+settings-features-builtin-completions-description = 組み込みのコマンド補完を優先します。
+settings-features-native-completions = Shell のネイティブ補完
+settings-features-native-completions-description = 組み込み補完に候補がない場合に Shell 補完を使用します。入力中は実行せず、補完キーで取得します。

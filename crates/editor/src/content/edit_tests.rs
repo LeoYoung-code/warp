@@ -1,19 +1,25 @@
 use super::{
-    BlockLocation, LayOutArgs, layout_mermaid_diagram_block, layout_table_block, layout_text_block,
+    BlockLocation, EditDelta, LayOutArgs, LayoutTask, MAX_LAYOUT_CONTENT_CHARS_PER_PARALLEL_CHUNK,
+    MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK, TemporaryBlock, chunk_layout_tasks,
+    layout_mermaid_diagram_block, layout_table_block, layout_temporary_blocks, layout_text_block,
 };
 use crate::{
     content::{
-        buffer::{StyledBufferRun, StyledTextBlock},
+        buffer::{StyledBufferBlock, StyledBufferRun, StyledTextBlock},
         edit::{ParsedUrl, highlight_urls, resolve_asset_source_relative_to_directory},
         mermaid_diagram::{mermaid_asset_source, mermaid_diagram_layout},
         text::{BufferBlockStyle, CodeBlockType, TextStylesWithMetadata},
     },
     render::{
         layout::{TextLayout, add_link_to_style_and_font, markdown_inline_to_text_and_style_runs},
-        model::{BlockItem, test_utils::TEST_STYLES},
+        model::{
+            BlockItem, CODE_EDITOR_HIDDEN_SECTION_EXPANSION_LINES, LineCount, RenderLayoutOptions,
+            test_utils::TEST_STYLES,
+        },
     },
 };
-use std::path::Path;
+use rangemap::RangeSet;
+use std::{path::Path, sync::Arc};
 use string_offset::CharOffset;
 use warp_core::features::FeatureFlag;
 use warpui::{
@@ -334,7 +340,7 @@ fn test_layout_mermaid_block_uses_loaded_svg_aspect_ratio() {
             let mermaid_diagram = mermaid_diagram_layout(content, &text_layout, spacing, ctx);
 
             let (item, _has_trailing_newline) = layout_mermaid_diagram_block(
-                block,
+                &block,
                 mermaid_diagram.0,
                 mermaid_diagram.1,
                 BlockLocation::Middle,
@@ -421,7 +427,7 @@ fn test_layout_text_block_uses_rich_table_when_flag_enabled() {
             };
 
             let (item, has_trailing_newline) =
-                layout_text_block(block, &text_layout, BlockLocation::Middle, false)
+                layout_text_block(&block, &text_layout, BlockLocation::Middle, false)
                     .expect("table layout should succeed");
 
             assert!(matches!(item, BlockItem::Table(_)));
@@ -454,7 +460,7 @@ fn test_layout_text_block_uses_plain_text_when_flag_disabled() {
             };
 
             let (item, _has_trailing_newline) =
-                layout_text_block(block, &text_layout, BlockLocation::Middle, false)
+                layout_text_block(&block, &text_layout, BlockLocation::Middle, false)
                     .expect("table layout should succeed");
 
             assert!(matches!(item, BlockItem::Paragraph(_)));
@@ -485,7 +491,7 @@ fn test_layout_table_block_caches_cell_text_frames() {
             };
 
             let table = match layout_table_block(
-                block,
+                &block,
                 &text_layout,
                 TEST_STYLES
                     .block_spacings
@@ -538,7 +544,7 @@ fn test_layout_table_block_clamps_cell_width_to_max() {
             };
 
             let table = match layout_table_block(
-                block,
+                &block,
                 &text_layout,
                 TEST_STYLES
                     .block_spacings
@@ -760,4 +766,440 @@ fn test_layout_code_block_urls() {
             );
         });
     })
+}
+
+#[test]
+fn test_chunk_layout_tasks_bounds_by_task_count() {
+    let make_tasks = |count: usize| -> Vec<(LayoutTask<'static>, bool, usize)> {
+        (0..count)
+            .map(|_| {
+                (
+                    LayoutTask::temporary_block(String::new(), None, vec![]),
+                    false,
+                    1,
+                )
+            })
+            .collect()
+    };
+
+    let chunks = chunk_layout_tasks(make_tasks(MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK + 5));
+    assert_eq!(chunks.len(), 2);
+    assert_eq!(chunks[0].len(), MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK);
+    assert_eq!(chunks[1].len(), 5);
+    let chunks = chunk_layout_tasks(make_tasks(MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK));
+    assert_eq!(chunks.len(), 1);
+}
+
+#[test]
+fn test_chunk_layout_tasks_bounds_by_content_length() {
+    let make_tasks = |lengths: &[usize]| -> Vec<(LayoutTask<'static>, bool, usize)> {
+        lengths
+            .iter()
+            .map(|&len| {
+                (
+                    LayoutTask::temporary_block(String::new(), None, vec![]),
+                    false,
+                    len,
+                )
+            })
+            .collect()
+    };
+    let oversized = MAX_LAYOUT_CONTENT_CHARS_PER_PARALLEL_CHUNK / 2 + 1;
+    let chunks = chunk_layout_tasks(make_tasks(&[oversized, oversized, oversized]));
+    assert_eq!(
+        chunks.len(),
+        3,
+        "each oversized task should start a new chunk"
+    );
+    assert!(chunks.iter().all(|chunk| chunk.len() == 1));
+    let huge = MAX_LAYOUT_CONTENT_CHARS_PER_PARALLEL_CHUNK * 4;
+    let chunks = chunk_layout_tasks(make_tasks(&[huge]));
+    assert_eq!(chunks.len(), 1);
+    assert_eq!(chunks[0].len(), 1);
+}
+fn identifiable_text_block(content_len: usize) -> StyledBufferBlock {
+    let run = "a".repeat(content_len - 1) + "\n";
+    StyledBufferBlock::Text(StyledTextBlock {
+        block: vec![StyledBufferRun {
+            run,
+            text_styles: TextStylesWithMetadata::default(),
+            block_style: BufferBlockStyle::PlainText,
+        }],
+        style: BufferBlockStyle::PlainText,
+        content_length: CharOffset::from(content_len),
+    })
+}
+
+#[test]
+fn test_layout_delta_chunk_boundary_preserves_order_hidden_collapsing_and_trailing_newline() {
+    App::test((), |app| async move {
+        app.read(|ctx| {
+            let layout_cache = LayoutCache::new();
+            let text_layout = TextLayout::new(
+                &layout_cache,
+                ctx.font_cache().text_layout_system(),
+                &TEST_STYLES,
+                f32::MAX,
+            );
+
+            const TOTAL_BLOCKS: usize = MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK * 2 + 12;
+            const HIDDEN_START: usize = MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK - 4;
+            const HIDDEN_END: usize = MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK + 11;
+
+            let mut new_lines = Vec::with_capacity(TOTAL_BLOCKS);
+            let mut block_starts = Vec::with_capacity(TOTAL_BLOCKS);
+            let mut content_lengths = Vec::with_capacity(TOTAL_BLOCKS);
+            let mut offset = CharOffset::from(1);
+
+            for i in 0..TOTAL_BLOCKS {
+                let content_len = i + 3;
+                block_starts.push(offset);
+                content_lengths.push(content_len);
+                new_lines.push(identifiable_text_block(content_len));
+                offset += content_len;
+            }
+
+            let mut hidden_ranges = RangeSet::new();
+            hidden_ranges.insert(block_starts[HIDDEN_START]..block_starts[HIDDEN_END]);
+
+            let delta = EditDelta {
+                old_offset: CharOffset::from(1)..offset,
+                new_lines: Arc::new(new_lines),
+                ..Default::default()
+            };
+
+            let laid_out = delta.layout_delta(
+                &text_layout,
+                None,
+                RenderLayoutOptions::default(),
+                Some(hidden_ranges),
+                ctx,
+            );
+            let expected_len = HIDDEN_START + 1 + (TOTAL_BLOCKS - HIDDEN_END);
+            assert_eq!(laid_out.laid_out_line.len(), expected_len);
+
+            for (item, &expected_block_len) in laid_out.laid_out_line[0..HIDDEN_START]
+                .iter()
+                .zip(&content_lengths[0..HIDDEN_START])
+            {
+                assert!(
+                    matches!(item, BlockItem::Paragraph(_)),
+                    "expected a visible block, got {item:?}"
+                );
+                assert_eq!(item.content_length(), CharOffset::from(expected_block_len));
+            }
+
+            let hidden_item = &laid_out.laid_out_line[HIDDEN_START];
+            assert!(
+                matches!(hidden_item, BlockItem::Hidden(_)),
+                "the hidden run should collapse to a single item, got {hidden_item:?}"
+            );
+            let expected_hidden_length: usize =
+                content_lengths[HIDDEN_START..HIDDEN_END].iter().sum();
+            assert_eq!(
+                hidden_item.content_length(),
+                CharOffset::from(expected_hidden_length)
+            );
+
+            for (item, &expected_block_len) in laid_out.laid_out_line[HIDDEN_START + 1..]
+                .iter()
+                .zip(&content_lengths[HIDDEN_END..TOTAL_BLOCKS])
+            {
+                assert!(
+                    matches!(item, BlockItem::Paragraph(_)),
+                    "expected a visible block, got {item:?}"
+                );
+                assert_eq!(item.content_length(), CharOffset::from(expected_block_len));
+            }
+            assert!(laid_out.trailing_newline.is_some());
+        });
+    })
+}
+
+#[test]
+fn test_layout_delta_single_chunk_matches_direct_layout() {
+    App::test((), |app| async move {
+        app.read(|ctx| {
+            let layout_cache = LayoutCache::new();
+            let text_layout = TextLayout::new(
+                &layout_cache,
+                ctx.font_cache().text_layout_system(),
+                &TEST_STYLES,
+                f32::MAX,
+            );
+
+            let new_lines = vec![
+                identifiable_text_block(3),
+                identifiable_text_block(4),
+                identifiable_text_block(5),
+            ];
+            let total_len: usize = new_lines
+                .iter()
+                .map(StyledBufferBlock::content_length)
+                .map(CharOffset::as_usize)
+                .sum();
+
+            let delta = EditDelta {
+                old_offset: CharOffset::from(1)..CharOffset::from(1 + total_len),
+                new_lines: Arc::new(new_lines),
+                ..Default::default()
+            };
+
+            let laid_out = delta.layout_delta(
+                &text_layout,
+                None,
+                RenderLayoutOptions::default(),
+                None,
+                ctx,
+            );
+
+            assert_eq!(laid_out.laid_out_line.len(), 3);
+            assert_eq!(
+                laid_out.laid_out_line[0].content_length(),
+                CharOffset::from(3)
+            );
+            assert_eq!(
+                laid_out.laid_out_line[1].content_length(),
+                CharOffset::from(4)
+            );
+            assert_eq!(
+                laid_out.laid_out_line[2].content_length(),
+                CharOffset::from(5)
+            );
+            assert!(laid_out.trailing_newline.is_some());
+        });
+    })
+}
+fn isolated_hidden_code_block(run_count: usize, content_len: usize) -> StyledBufferBlock {
+    let style = BufferBlockStyle::CodeBlock {
+        code_block_type: CodeBlockType::Shell,
+    };
+    StyledBufferBlock::Text(StyledTextBlock {
+        block: vec![
+            StyledBufferRun {
+                run: String::new(),
+                text_styles: TextStylesWithMetadata::default(),
+                block_style: style.clone(),
+            };
+            run_count
+        ],
+        style,
+        content_length: CharOffset::from(content_len),
+    })
+}
+
+#[test]
+fn test_layout_delta_block_location_is_global_across_chunk_boundaries() {
+    App::test((), |app| async move {
+        app.read(|ctx| {
+            let layout_cache = LayoutCache::new();
+            let text_layout = TextLayout::new(
+                &layout_cache,
+                ctx.font_cache().text_layout_system(),
+                &TEST_STYLES,
+                f32::MAX,
+            );
+
+            const TOTAL_BLOCKS: usize = MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK * 2 + 10;
+            const HIDDEN_AT_START: usize = 0;
+            const HIDDEN_AT_TRUE_MIDDLE: usize = 5;
+            const HIDDEN_AT_CHUNK_BOUNDARY: usize = MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK;
+            const HIDDEN_AT_END: usize = TOTAL_BLOCKS - 1;
+            const RUN_COUNT: usize = CODE_EDITOR_HIDDEN_SECTION_EXPANSION_LINES + 5;
+
+            let hidden_indices = [
+                HIDDEN_AT_START,
+                HIDDEN_AT_TRUE_MIDDLE,
+                HIDDEN_AT_CHUNK_BOUNDARY,
+                HIDDEN_AT_END,
+            ];
+
+            let mut new_lines = Vec::with_capacity(TOTAL_BLOCKS);
+            let mut block_starts = Vec::with_capacity(TOTAL_BLOCKS);
+            let mut offset = CharOffset::from(1);
+
+            for i in 0..TOTAL_BLOCKS {
+                block_starts.push(offset);
+                if hidden_indices.contains(&i) {
+                    new_lines.push(isolated_hidden_code_block(RUN_COUNT, 1));
+                    offset += 1;
+                } else {
+                    new_lines.push(identifiable_text_block(3));
+                    offset += 3;
+                }
+            }
+            let mut hidden_ranges = RangeSet::new();
+            for &i in &hidden_indices {
+                hidden_ranges.insert(block_starts[i]..block_starts[i] + CharOffset::from(1));
+            }
+
+            let delta = EditDelta {
+                old_offset: CharOffset::from(1)..offset,
+                new_lines: Arc::new(new_lines),
+                ..Default::default()
+            };
+
+            let laid_out = delta.layout_delta(
+                &text_layout,
+                None,
+                RenderLayoutOptions::default(),
+                Some(hidden_ranges),
+                ctx,
+            );
+            assert_eq!(laid_out.laid_out_line.len(), TOTAL_BLOCKS);
+
+            let line_count_at = |global_idx: usize| match &laid_out.laid_out_line[global_idx] {
+                BlockItem::Hidden(config) => config.line_count(),
+                other => panic!("expected a Hidden item at index {global_idx}, got {other:?}"),
+            };
+
+            assert_eq!(
+                line_count_at(HIDDEN_AT_START),
+                LineCount::from(1),
+                "genuine Start should always get a single gutter button"
+            );
+            assert_eq!(
+                line_count_at(HIDDEN_AT_TRUE_MIDDLE),
+                LineCount::from(2),
+                "genuine Middle with a large hidden block should get two gutter buttons"
+            );
+            assert_eq!(
+                line_count_at(HIDDEN_AT_CHUNK_BOUNDARY),
+                LineCount::from(2),
+                "a later chunk's first task is still Middle (global index), not Start (chunk-local index)"
+            );
+            assert_eq!(
+                line_count_at(HIDDEN_AT_END),
+                LineCount::from(1),
+                "genuine End should always get a single gutter button"
+            );
+        });
+    })
+}
+
+#[test]
+fn test_layout_delta_trailing_newline_carries_over_when_final_chunk_fully_fails() {
+    App::test((), |app| async move {
+        app.read(|ctx| {
+            let layout_cache = LayoutCache::new();
+            let text_layout = TextLayout::new(
+                &layout_cache,
+                ctx.font_cache().text_layout_system(),
+                &TEST_STYLES,
+                f32::MAX,
+            );
+
+            const CHUNK_SIZE: usize = MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK;
+            const FAILING_TASKS: usize = 5;
+            const TOTAL_BLOCKS: usize = CHUNK_SIZE * 2 + FAILING_TASKS;
+            const LAST_SUCCESSFUL_INDEX: usize = CHUNK_SIZE * 2 - 1;
+
+            let mut new_lines = Vec::with_capacity(TOTAL_BLOCKS);
+            let mut offset = CharOffset::from(1);
+
+            for i in 0..TOTAL_BLOCKS {
+                if i >= CHUNK_SIZE * 2 {
+                    new_lines.push(StyledBufferBlock::Text(StyledTextBlock {
+                        block: vec![],
+                        style: BufferBlockStyle::CodeBlock {
+                            code_block_type: CodeBlockType::Shell,
+                        },
+                        content_length: CharOffset::from(3),
+                    }));
+                    offset += 3;
+                } else if i == LAST_SUCCESSFUL_INDEX {
+                    new_lines.push(StyledBufferBlock::Text(StyledTextBlock {
+                        block: vec![StyledBufferRun {
+                            run: "ab".to_string(),
+                            text_styles: TextStylesWithMetadata::default(),
+                            block_style: BufferBlockStyle::PlainText,
+                        }],
+                        style: BufferBlockStyle::PlainText,
+                        content_length: CharOffset::from(2),
+                    }));
+                    offset += 2;
+                } else {
+                    new_lines.push(identifiable_text_block(3));
+                    offset += 3;
+                }
+            }
+
+            let delta = EditDelta {
+                old_offset: CharOffset::from(1)..offset,
+                new_lines: Arc::new(new_lines),
+                ..Default::default()
+            };
+
+            let laid_out = delta.layout_delta(
+                &text_layout,
+                None,
+                RenderLayoutOptions::default(),
+                None,
+                ctx,
+            );
+            assert_eq!(laid_out.laid_out_line.len(), TOTAL_BLOCKS - FAILING_TASKS);
+            assert!(
+                laid_out.trailing_newline.is_none(),
+                "trailing newline should come from the last successful task (none), not the default that would result from losing an earlier chunk's result"
+            );
+        });
+    })
+}
+
+#[test]
+fn test_layout_temporary_blocks_preserves_order_across_chunk_boundary() {
+    App::test((), |app| async move {
+        app.read(|ctx| {
+            let layout_cache = LayoutCache::new();
+            let text_layout = TextLayout::new(
+                &layout_cache,
+                ctx.font_cache().text_layout_system(),
+                &TEST_STYLES,
+                f32::MAX,
+            );
+
+            const TOTAL_BLOCKS: usize = MAX_LAYOUT_TASKS_PER_PARALLEL_CHUNK * 2 + 3;
+            let insert_before = LineCount::from(5);
+
+            let blocks: Vec<_> = (0..TOTAL_BLOCKS)
+                .map(|i| TemporaryBlock {
+                    content: "a".repeat(i + 1) + "\n",
+                    insert_before,
+                    line_decoration: None,
+                    inline_text_decorations: Vec::new(),
+                })
+                .collect();
+
+            let mut result = layout_temporary_blocks(blocks, &text_layout);
+            let items = result
+                .remove(&insert_before)
+                .expect("all blocks share the same destination line");
+
+            assert_eq!(items.len(), TOTAL_BLOCKS);
+            for (idx, item) in items.iter().enumerate() {
+                let BlockItem::TemporaryBlock {
+                    paragraph_block, ..
+                } = item
+                else {
+                    panic!("expected a temporary block, got {item:?}");
+                };
+                // 临时块不占正文偏移，使用普通文本块读取底层段落的真实字符长度。
+                let text_block = BlockItem::TextBlock {
+                    paragraph_block: paragraph_block.clone(),
+                };
+                assert_eq!(paragraph_block.paragraphs().len(), 1);
+                assert_eq!(text_block.content_length(), CharOffset::from(idx + 2));
+            }
+        });
+    })
+}
+
+#[test]
+fn test_cloned_edit_delta_shares_styled_blocks() {
+    let delta = EditDelta {
+        new_lines: Arc::new(vec![identifiable_text_block(3)]),
+        ..Default::default()
+    };
+    let cloned = delta.clone();
+    assert!(Arc::ptr_eq(&delta.new_lines, &cloned.new_lines));
 }
