@@ -83,9 +83,10 @@ jobs:
 
   release_macos:
     name: Build Release (macOS arm64)
-    runs-on: macos-26
+    # 在 Intel runner 上交叉编译 arm64，避开 arm64 runner 容量不足导致的排队失败。
+    runs-on: macos-26-intel
     needs: prepare_metadata
-    timeout-minutes: 180
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -181,7 +182,7 @@ jobs:
 
   update_homebrew:
     name: Update Homebrew cask
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     needs:
       - prepare_metadata
       - publish_release
