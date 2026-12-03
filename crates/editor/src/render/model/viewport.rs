@@ -73,11 +73,19 @@ pub struct ScrollPositionSnapshot {
     /// viewport is resized, then the content that a given line offset refers to will likely be
     /// different.
     first_character_offset: CharOffset,
+    /// 待恢复时尚未到达目标字符位置，尺寸重排必须保留请求的比例。
+    pending_scroll_fraction: Option<f32>,
 }
 
 impl ScrollPositionSnapshot {
     /// Map this snapshot back to a `scroll_top` offset for the current render state.
     pub(super) fn to_scroll_top(self, render_state: &RenderState) -> Pixels {
+        if let Some(fraction) = self.pending_scroll_fraction {
+            let max_scroll = (render_state.height() - render_state.viewport.height())
+                .max(Pixels::zero())
+                .as_f32();
+            return (max_scroll * fraction.clamp(0., 1.)).into_pixels();
+        }
         render_state
             .character_bounds(self.first_character_offset)
             .map_or(Pixels::zero(), |bounds| bounds.min_y().into_pixels())
@@ -97,6 +105,7 @@ impl ScrollPositionSnapshot {
         };
         Self {
             first_character_offset,
+            pending_scroll_fraction: render_state.pending_scroll_fraction(),
         }
     }
 

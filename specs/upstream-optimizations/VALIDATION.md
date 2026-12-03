@@ -63,8 +63,22 @@ Shell 入口连续复测: 10 passed; 0 failed
 
 - 外部 `warp_multi_agent_api` 的旧 protobuf 没有逐文件失败字段：旧云端转换只保留成功文件；BYOP 和 SSH 路径保留失败原因，不伪造文件内容。
 - 本机未安装 fish，未执行 fish 语法或实际选择器测试。Bash/Zsh 的 helper 测试使用模拟选择器，不能等同于真实 fzf/atuin 的完整交互验收。
-- 本记录覆盖源码构建和自动化回归；未重新打包、安装或执行桌面 App 的完整人工验收，也未量化性能收益。
+- 上表为前轮源码构建和自动化回归；后续隔离测试 App 的实际验收见下方补充及 UI_TEST.md，尚未完成全部桌面验收，也未量化性能收益。
 
 ## 复盘与复用步骤
 
 目标是完整接入 14 项并以构建和对应回归验收；本次已完成，桌面安装包人工验收仍属于后续独立验证。适配差异集中在本地协议、父子视图状态和异步测试环境，后续移植按“协议生产端 → 消费端 → 持久化 → 确定性回归”逐项核对，并在已就绪的隔离测试状态下验证入口路由。
+
+## 2026-12-03 桌面实测补充
+
+详细记录见 UI_TEST.md。本轮修正默认调试构建未启用历史排序和 Shell 联动的问题，将两个已有 Cargo feature 加入默认配置。实测随后发现 Zsh fzf 调用依赖的 `warp_hex_decode_string` 未定义，已补齐 Zsh/Fish 实现，并用 `script/test_shell_widget_handoff.py` 直接加载 bootstrap 中的真实函数验证调用链；6 项通过，Fish 因本机未安装跳过 1 项。
+
+Markdown 初版三条真实布局/Workspace 回归通过后，小窗仍稳定复现回顶部。进一步诊断定位到尺寸重排的旧字符快照晚到覆盖目标比例，并在真实 FileNotebook 发现加载期快速切回采到零；已针对两处时序修复。确定性回归在旧实现中先失败、修复后通过；最终 `warp_editor` 全 crate **438 通过**，App 源码定位、真实预览恢复和 Find 保持打开的完整 Workspace 桥接各 **1 通过**。
+
+最终检查：`FRAMEWORK_OVERRIDE=dev cargo check --locked` 通过（43.68 秒，无编译 warning），GUI 构建通过（2 分 09 秒，无编译 warning），测试 bundle 重签名及验证通过。Bash/Zsh 语法、定点 Rustfmt 与 diff 空白检查通过。最终二进制已移除临时诊断标记，哈希与构建记录见 `target/manual-14-ui-20261203/build-evidence.json`。
+
+最终小窗复测：源码 Find 定位 SECTION-120 且保持查找栏打开，直接 Cmd-E 后预览稳定显示 117–119 中段；切回源码和连续两次快速切换后仍在 117–120 中段，未回顶部。此结果仅证明已执行路径，全部 14 项桌面验收仍未完成，未验收项不计入通过数。
+
+用户解锁后已完成续测：小窗真实验证 Zsh/fzf Ctrl-R 中文历史回填及取消恢复、Ctrl-T 中文冒号路径回填、Alt-C 目录切换及草稿保留；内建历史多词逆序匹配、文件树初始和新增文件自然排序也通过。此前锁屏阻塞已解除。dev 资源存在进程内 bootstrap 缓存，修改脚本后必须重启 App。
+
+用户选择本轮只测试无需配置的项目，未添加测试 Provider/MCP；grep、批量读文件和 MCP 的 App 调用保持未验收。坐标点击仍报 `noWindowsAvailable`，大 diff 提示文本和 Tooltip 重复操作未验收；已观察到约 4.64 MB 大 diff 自动折叠、评审面板正常加载。

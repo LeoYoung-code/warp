@@ -160,6 +160,112 @@ fn test_scroll_fraction_accepts_newer_layout_and_uses_latest_request() {
 }
 
 #[test]
+fn test_pending_fraction_is_available_before_layout_and_clears_after_restoring() {
+    App::test((), |mut app| async move {
+        let version = BufferVersion::new();
+        let model = app.add_model(|ctx| {
+            let mut state = RenderState::new(TEST_STYLES, false, None, ctx);
+            let mut content = SumTree::new();
+            content.push(mock_paragraph(1_000., 40., 100));
+            state.set_content(content);
+            state
+        });
+        model.update(&mut app, |state, _| {
+            state.scroll_to_fraction(0.2, version);
+            state.scroll_to_fraction(0.65, version);
+            assert_eq!(state.pending_scroll_fraction(), Some(0.65));
+            assert_eq!(state.scroll_fraction(), 0.);
+        });
+        app.read(|ctx| model.as_ref(ctx).layout_complete()).await;
+        model.update(&mut app, |state, ctx| {
+            assert_eq!(state.pending_scroll_fraction(), Some(0.65));
+            state.apply_element_update(
+                ElementUpdate {
+                    viewport_size: Some(SizeInfo {
+                        viewport_size: vec2f(100., 100.),
+                        needs_layout: false,
+                    }),
+                    buffer_version: Some(version),
+                    pending_edits_flushed: false,
+                },
+                ctx,
+            );
+            assert_eq!(state.pending_scroll_fraction(), None);
+            assert!((state.scroll_fraction() - 0.65).abs() < 0.0001);
+            state.viewport.scroll_to_fraction(0.2, state.height());
+            assert_eq!(state.pending_scroll_fraction(), None);
+            assert!((state.scroll_fraction() - 0.2).abs() < 0.0001);
+        });
+    });
+}
+
+#[test]
+fn test_resize_snapshot_preserves_pending_fraction_after_reflow() {
+    App::test((), |mut app| async move {
+        let old_version = BufferVersion::new();
+        let target_version = BufferVersion::new();
+        let model = app.add_model(|_| {
+            let mut state = RenderState::new_for_test(TEST_STYLES, Pixels::zero(), Pixels::zero());
+            let mut content = SumTree::new();
+            content.push(mock_paragraph(4_000., 40., 100));
+            state.set_content(content);
+            state
+        });
+        model.update(&mut app, |state, ctx| {
+            state
+                .outstanding_layouts
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            state.handle_layout_action(
+                LayoutAction::ScrollToFraction {
+                    fraction: 0.65,
+                    minimum_version: target_version,
+                },
+                ctx,
+            );
+            state.apply_element_update(
+                ElementUpdate {
+                    viewport_size: Some(SizeInfo {
+                        viewport_size: vec2f(100., 100.),
+                        needs_layout: true,
+                    }),
+                    buffer_version: Some(old_version),
+                    pending_edits_flushed: false,
+                },
+                ctx,
+            );
+
+            // 尺寸重排先捕获快照，但此时切换时请求的滚动位置还未恢复。
+            let resize_snapshot = state.snapshot_scroll_position();
+            state.apply_element_update(
+                ElementUpdate {
+                    viewport_size: None,
+                    buffer_version: Some(target_version),
+                    pending_edits_flushed: false,
+                },
+                ctx,
+            );
+            assert!(state.pending_scroll_fraction.is_none());
+            assert!((state.scroll_fraction() - 0.65).abs() < 0.0001);
+
+            // 真实宽度下的代码块重排缩短文档，之后才处理先前排队的快照。
+            let mut content = SumTree::new();
+            content.push(mock_paragraph(1_000., 40., 100));
+            state.set_content(content);
+            state.update_content_sizing();
+            state
+                .outstanding_layouts
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            state.handle_layout_action(LayoutAction::ScrollTo(resize_snapshot), ctx);
+            assert!(
+                (state.scroll_fraction() - 0.65).abs() < 0.0001,
+                "稍后处理的尺寸快照不应覆盖已恢复的位置，实际为 {}",
+                state.scroll_fraction()
+            );
+        });
+    });
+}
+
+#[test]
 fn test_height() {
     let mut render_state =
         RenderState::new_for_test(TEST_STYLES, 10.0.into_pixels(), 10.0.into_pixels());

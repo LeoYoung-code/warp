@@ -68,6 +68,13 @@ function warp_hex_encode_string
   echo "$argv" | od -An -v -tx1 | command tr -d ' \n'
 end
 
+# 解码 App 传入的输入缓冲区，保留中文与特殊字符。
+function warp_hex_decode_string
+  string match --quiet --regex '^([0-9a-fA-F]{2})*$' -- "$argv[1]"; or return 1
+  set -l escaped (string replace --all --regex '(..)' '%$1' -- "$argv[1]")
+  string unescape --style=url -- "$escaped"
+end
+
 # A list of PIDs for running in-band command(s). This is used to kill running
 # in-band commands in preexec for a user command, so they do not interfere with
 # user command output.

@@ -2423,7 +2423,7 @@ fn test_markdown_toggle_shortcut_switches_between_raw_and_rendered_panes() {
     use std::time::Duration;
     use warpui::{keymap::Keystroke, r#async::Timer};
 
-    use crate::code::editor::find::view::CodeEditorFind;
+    use crate::code::editor::find::view::{CodeEditorFind, FindAction};
     use crate::code::editor::view::CodeEditorView;
     use crate::code::editor_management::CodeManager;
     use crate::code::global_buffer_model::GlobalBufferModel;
@@ -2457,8 +2457,12 @@ fn test_markdown_toggle_shortcut_switches_between_raw_and_rendered_panes() {
         let window_id = app.read(|ctx| workspace.window_id(ctx));
         let temp_dir = tempfile::TempDir::new().expect("failed to create temp dir");
         let markdown_path = temp_dir.path().join("README.md");
-        let markdown = (1..=200)
-            .map(|section| format!("## SECTION-{section:03}\n\n用于滚动定位的正文。\n\n"))
+        let markdown = (1..=220)
+            .map(|section| {
+                format!(
+                    "## 第 {section:03} 节：位置标记 SECTION-{section:03}\n\n这是一段中文正文，用于验证 Markdown 的相对滚动位置与焦点。\n\n- 项目 {section}\n- 数字自然排序示例：file2、file10\n\n```rust\nlet section = {section};\n```\n\n"
+                )
+            })
             .collect::<String>();
         std::fs::write(&markdown_path, &markdown).expect("failed to write markdown file");
         let code_path = temp_dir.path().join("main.rs");
@@ -2575,7 +2579,11 @@ fn test_markdown_toggle_shortcut_switches_between_raw_and_rendered_panes() {
             searcher.set_query("SECTION-120", ctx);
         });
         search_rx.recv().await.unwrap();
-        raw_editor.update(&mut app, |view, ctx| view.close_find_bar(true, ctx));
+        // 保持查找栏打开并让焦点位于其输入框，覆盖直接按切换快捷键的路径。
+        find_bar.update(&mut app, |find, ctx| {
+            find.handle_action(&FindAction::Down, ctx);
+            ctx.focus(&find_bar);
+        });
         layout_window(&mut app, window_id).await;
         let expected_fraction = raw_editor.read(&app, |view, ctx| view.scroll_fraction(ctx));
         raw_editor.read(&app, |view, ctx| {

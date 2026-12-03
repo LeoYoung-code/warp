@@ -536,6 +536,20 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
     printf '%s' "$1" | command -p od -An -v -tx1 | command -p tr -d ' \n'
   }
 
+  # 解码 App 传入的输入缓冲区，不执行缓冲区中的 Shell 语法。
+  warp_hex_decode_string () {
+    local encoded="${1:-}"
+    local escaped=""
+    if [[ "$encoded" == *[^[:xdigit:]]* ]] || (( ${#encoded} % 2 )); then
+      return 1
+    fi
+    while [[ -n "$encoded" ]]; do
+      escaped+="\\x${encoded[1,2]}"
+      encoded="${encoded[3,-1]}"
+    done
+    printf '%b' "$escaped"
+  }
+
   # We set precmd and preexec hooks in order to set the title for the idle
   # terminal and the terminal running a command respectively. This is so we
   # provide a reasonable default behavior in the case where the user doesn't

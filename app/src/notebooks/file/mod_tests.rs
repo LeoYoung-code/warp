@@ -99,10 +99,10 @@ fn test_loaded_markdown_restores_scroll_after_real_viewport_layout() {
     App::test((), |mut app| async move {
         init_app(&mut app);
         let mut file = tempfile::Builder::new().suffix(".md").tempfile().unwrap();
-        for section in 1..=200 {
+        for section in 1..=220 {
             writeln!(
                 file,
-                "## SECTION-{section:03}\n\n这是用于滚动恢复测试的正文。\n"
+                "## 第 {section:03} 节：位置标记 SECTION-{section:03}\n\n这是用于滚动恢复测试的中文正文。\n\n- 项目 {section}\n- 数字自然排序示例：file2、file10\n\n```rust\nlet section = {section};\n```\n"
             )
             .unwrap();
         }
@@ -110,8 +110,21 @@ fn test_loaded_markdown_restores_scroll_after_real_viewport_layout() {
         handle
             .update(&mut app, |view, ctx| {
                 view.set_pending_scroll_fraction(Some(0.65));
+                assert_eq!(
+                    view.scroll_fraction(ctx),
+                    Some(0.65),
+                    "读取完成前切回源码也应保留目标比例"
+                );
                 view.open_local(file.path(), Some(Arc::new(Session::test())), ctx);
                 let file_id = view.file_id.expect("应开始读取 Markdown 文件");
+                // 文件视图先处理 FileLoaded；此回调同步核验 set_content 刚提交的目标。
+                ctx.subscribe_to_model(&FileModel::handle(ctx), move |view, _, event, ctx| {
+                    if event.file_id() == file_id
+                        && matches!(event, warp_files::FileModelEvent::FileLoaded { .. })
+                    {
+                        assert_eq!(view.scroll_fraction(ctx), Some(0.65));
+                    }
+                });
                 let future = FileModel::as_ref(ctx)
                     .get_future_handle(file_id)
                     .expect("应存在文件读取任务");
@@ -130,6 +143,13 @@ fn test_loaded_markdown_restores_scroll_after_real_viewport_layout() {
         });
         app.read(|ctx| render_state.as_ref(ctx).layout_complete())
             .await;
+        handle.read(&app, |view, ctx| {
+            let fraction = view.scroll_fraction(ctx).unwrap();
+            assert!(
+                (fraction - 0.65).abs() < 0.02,
+                "异步读取和布局期间切回源码也应保留目标比例，实际为 {fraction}"
+            );
+        });
 
         // 使用真实的元素布局和异步尺寸重排，覆盖零宽视口到可见预览的完整链路。
         for _ in 0..3 {
@@ -144,8 +164,8 @@ fn test_loaded_markdown_restores_scroll_after_real_viewport_layout() {
                 .await;
         }
 
-        handle.read(&app, |view, ctx| {
-            let actual = view.scroll_fraction(ctx).unwrap();
+        app.read(|ctx| {
+            let actual = render_state.as_ref(ctx).scroll_fraction();
             assert!(
                 (actual - 0.65).abs() < 0.02,
                 "真实布局后应保留滚动比例，实际为 {actual}"

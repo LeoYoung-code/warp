@@ -444,6 +444,7 @@ pub struct RenderState {
     pending_edits: Mutex<Vec<PendingLayout>>,
     pending_selection_change: Mutex<Option<PendingSelectionUpdate>>,
     pending_scroll_fraction: Option<PendingScrollFraction>,
+    queued_scroll_fraction: Option<PendingScrollFraction>,
     layout_options: RenderLayoutOptions,
 
     /// Optional path to the document being rendered, used for resolving relative paths
@@ -1776,6 +1777,7 @@ impl RenderState {
             outstanding_layouts: Default::default(),
             pending_selection_change: Mutex::new(None),
             pending_scroll_fraction: None,
+            queued_scroll_fraction: None,
             layout_options: Default::default(),
             document_path: None,
             hidden_lines,
@@ -2199,8 +2201,20 @@ impl RenderState {
         self.viewport.scroll_fraction(self.height())
     }
 
+    /// 切换视图和捕获尺寸快照时，保留尚未完成的最新滚动目标。
+    pub fn pending_scroll_fraction(&self) -> Option<f32> {
+        self.queued_scroll_fraction
+            .as_ref()
+            .or(self.pending_scroll_fraction.as_ref())
+            .map(|pending| pending.fraction)
+    }
+
     /// 调用方应在内容更新后采集版本；布局到达该版本且视口有尺寸后再恢复比例。
     pub fn scroll_to_fraction(&mut self, fraction: f32, minimum_version: BufferVersion) {
+        self.queued_scroll_fraction = Some(PendingScrollFraction {
+            fraction,
+            minimum_version,
+        });
         self.submit_layout_action(LayoutAction::ScrollToFraction {
             fraction,
             minimum_version,
@@ -2573,6 +2587,12 @@ impl RenderState {
                     .buffer_version
                     .is_some_and(|laid_out| laid_out >= pending.minimum_version);
             if version_ready {
+                if self.queued_scroll_fraction.as_ref().is_some_and(|queued| {
+                    queued.minimum_version == pending.minimum_version
+                        && queued.fraction == pending.fraction
+                }) {
+                    self.queued_scroll_fraction = None;
+                }
                 if self
                     .viewport
                     .scroll_to_fraction(pending.fraction, self.height())

@@ -328,14 +328,12 @@ impl FileNotebookView {
     }
 
     fn scroll_fraction(&self, ctx: &AppContext) -> Option<f32> {
+        let render_state = self.editor.as_ref(ctx).model().as_ref(ctx).render_state();
+        let state = render_state.as_ref(ctx);
         Some(
-            self.editor
-                .as_ref(ctx)
-                .model()
-                .as_ref(ctx)
-                .render_state()
-                .as_ref(ctx)
-                .scroll_fraction(),
+            self.pending_scroll_fraction
+                .or_else(|| state.pending_scroll_fraction())
+                .unwrap_or_else(|| state.scroll_fraction()),
         )
     }
 
