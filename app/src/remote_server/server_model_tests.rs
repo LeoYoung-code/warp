@@ -235,3 +235,32 @@ fn create_directory_creates_nested_directories() {
     ));
     assert!(nested.is_dir());
 }
+
+#[test]
+fn read_file_context_proto_preserves_each_failure_reason() {
+    use super::ReadFileContextResult;
+    use crate::ai::agent::{AnyFileContent, FileContext, ReadFilesFailedFile};
+
+    let response = super::file_context_result_to_proto(ReadFileContextResult {
+        file_contexts: vec![FileContext::new(
+            "/remote/ok.txt".to_string(),
+            AnyFileContent::StringContent("hello".to_string()),
+            None,
+            None,
+        )],
+        failed_files: vec![ReadFilesFailedFile {
+            path: "/remote/large.bin".to_string(),
+            message: "File is too large".to_string(),
+        }],
+    });
+    assert_eq!(response.file_contexts.len(), 1);
+    assert_eq!(response.failed_files[0].path, "/remote/large.bin");
+    assert_eq!(
+        response.failed_files[0]
+            .error
+            .as_ref()
+            .expect("failure reason")
+            .message,
+        "File is too large"
+    );
+}

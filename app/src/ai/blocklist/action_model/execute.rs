@@ -13,7 +13,9 @@ pub(super) mod shell_command;
 pub(super) mod suggest_new_conversation;
 pub(super) mod suggest_prompt;
 
-use ai::agent::action_result::{InsertReviewCommentsResult, RequestCommandOutputResult};
+use ai::agent::action_result::{
+    InsertReviewCommentsResult, ReadFilesFailedFile, RequestCommandOutputResult,
+};
 pub use ask_user_question::AskUserQuestionExecutor;
 pub(crate) use call_mcp_tool::coerce_integer_args;
 use call_mcp_tool::CallMCPToolExecutor;
@@ -834,14 +836,13 @@ pub struct ReadFileContextResult {
     /// [`FileContext`] data for all files that could be read.
     pub file_contexts: Vec<FileContext>,
 
-    /// Expected absolute paths of requested files that did not exist or could
-    /// not be read (e.g. binary files that exceed the size limit).
-    pub missing_files: Vec<String>,
+    /// 每个读取失败的文件及其真实原因。
+    pub failed_files: Vec<ReadFilesFailedFile>,
 }
 
 /// Reads the content of the given files at the given `FileLocations`.
 ///
-/// If any files do not exist, they are included in the `missing_files` field of the result.
+/// 读取失败的文件及原因放入 `failed_files`，成功内容继续保留。
 ///
 /// Binary files larger than the per-file byte limit are skipped and reported as oversized.
 /// Text files are truncated at the per-file limit via line streaming.
@@ -866,7 +867,7 @@ pub async fn read_local_file_context(
     {
         let mut result = ReadFileContextResult {
             file_contexts: Vec::new(),
-            missing_files: Vec::new(),
+            failed_files: Vec::new(),
         };
 
         let mut batch_bytes_remaining = max_batch_bytes;
@@ -880,17 +881,29 @@ pub async fn read_local_file_context(
 
             let metadata = match async_fs::metadata(&absolute_file_path).await {
                 Ok(m) => m,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    result
-                        .missing_files
-                        .push(absolute_file_path.to_string_lossy().to_string());
+                Err(error) => {
+                    result.failed_files.push(ReadFilesFailedFile {
+                        path: absolute_file_path.to_string_lossy().to_string(),
+                        message: if error.kind() == std::io::ErrorKind::NotFound {
+                            "File does not exist".to_string()
+                        } else {
+                            format!("Could not inspect file: {error}")
+                        },
+                    });
                     continue;
                 }
-                Err(e) => return Err(anyhow::anyhow!(e)),
             };
             let last_modified = metadata.modified().ok();
             let file_size = metadata.len() as usize;
             let path_str = absolute_file_path.to_string_lossy().to_string();
+
+            if !metadata.is_file() {
+                result.failed_files.push(ReadFilesFailedFile {
+                    path: path_str,
+                    message: "Path is not a regular file".to_string(),
+                });
+                continue;
+            }
 
             // Effective byte budget: the tighter of per-file and remaining batch.
             let per_file_limit = max_file_bytes.unwrap_or(MAX_FILE_READ_BYTES);
@@ -898,6 +911,14 @@ pub async fn read_local_file_context(
                 Some(remaining) => per_file_limit.min(remaining),
                 None => per_file_limit,
             };
+
+            if effective_max == 0 && file_size > 0 {
+                result.failed_files.push(ReadFilesFailedFile {
+                    path: path_str,
+                    message: "File read byte budget is exhausted".to_string(),
+                });
+                continue;
+            }
 
             // Decide text vs binary before opening the file. Extension-based
             // detection alone is wrong for extensionless text files (e.g. shell
@@ -913,12 +934,12 @@ pub async fn read_local_file_context(
                     &file.lines,
                     last_modified,
                 )
-                .await?
+                .await
                 {
-                    TextFileReadResult::Segments {
+                    Ok(TextFileReadResult::Segments {
                         segments,
                         bytes_read,
-                    } => {
+                    }) => {
                         if let Some(remaining) = &mut batch_bytes_remaining {
                             *remaining = remaining.saturating_sub(bytes_read);
                         }
@@ -933,8 +954,15 @@ pub async fn read_local_file_context(
                             }));
                         continue;
                     }
-                    TextFileReadResult::NotText => {
+                    Ok(TextFileReadResult::NotText) => {
                         // Fall through to binary path below.
+                    }
+                    Err(error) => {
+                        result.failed_files.push(ReadFilesFailedFile {
+                            path: path_str,
+                            message: format!("Could not read file: {error}"),
+                        });
+                        continue;
                     }
                 }
             }
@@ -946,18 +974,42 @@ pub async fn read_local_file_context(
                 file_size,
                 last_modified,
             )
-            .await?
+            .await
             {
-                BinaryFileReadResult::Context {
+                Ok(BinaryFileReadResult::Context {
                     file_context,
                     bytes_read,
-                } => {
+                }) => {
                     if let Some(remaining) = &mut batch_bytes_remaining {
                         *remaining = remaining.saturating_sub(bytes_read);
                     }
                     result.file_contexts.push(file_context);
                 }
-                BinaryFileReadResult::Missing => result.missing_files.push(path_str),
+                Ok(BinaryFileReadResult::NotFound) => {
+                    result.failed_files.push(ReadFilesFailedFile {
+                        path: path_str,
+                        message: "File does not exist".to_string(),
+                    })
+                }
+                Ok(BinaryFileReadResult::TooLarge {
+                    size_bytes,
+                    limit_bytes,
+                }) => {
+                    result.failed_files.push(ReadFilesFailedFile {
+                        path: path_str,
+                        message: format!("File is too large to read ({size_bytes} bytes > {limit_bytes} byte limit). Downscale/compress it or read a smaller copy."),
+                    });
+                }
+                Ok(BinaryFileReadResult::ProcessingFailed { detail }) => {
+                    result.failed_files.push(ReadFilesFailedFile {
+                        path: path_str,
+                        message: format!("File could not be processed as an image: {detail}"),
+                    });
+                }
+                Err(error) => result.failed_files.push(ReadFilesFailedFile {
+                    path: path_str,
+                    message: format!("Could not read file: {error}"),
+                }),
             }
         }
 
@@ -1016,8 +1068,14 @@ enum BinaryFileReadResult {
         file_context: FileContext,
         bytes_read: usize,
     },
-    /// File doesn't exist, exceeds the size limit, or couldn't be processed.
-    Missing,
+    NotFound,
+    TooLarge {
+        size_bytes: usize,
+        limit_bytes: usize,
+    },
+    ProcessingFailed {
+        detail: String,
+    },
 }
 
 /// Reads a binary file, applying image processing when applicable.
@@ -1029,12 +1087,15 @@ async fn read_binary_file_context(
     last_modified: Option<std::time::SystemTime>,
 ) -> anyhow::Result<BinaryFileReadResult> {
     if file_size > max_bytes {
-        return Ok(BinaryFileReadResult::Missing);
+        return Ok(BinaryFileReadResult::TooLarge {
+            size_bytes: file_size,
+            limit_bytes: max_bytes,
+        });
     }
 
     let content = match read_file_as_binary(path).await {
         Ok(content) => content,
-        Err(FileLoadError::DoesNotExist) => return Ok(BinaryFileReadResult::Missing),
+        Err(FileLoadError::DoesNotExist) => return Ok(BinaryFileReadResult::NotFound),
         Err(FileLoadError::IOError(e)) => return Err(anyhow::anyhow!(e)),
     };
 
@@ -1044,11 +1105,15 @@ async fn read_binary_file_context(
             ProcessImageResult::Success { data } => Some(data),
             ProcessImageResult::TooLarge => {
                 log::warn!("Image file too large after processing: {}", path.display());
-                return Ok(BinaryFileReadResult::Missing);
+                return Ok(BinaryFileReadResult::ProcessingFailed {
+                    detail: "the image is too large to send even after resizing".to_string(),
+                });
             }
             ProcessImageResult::Error(err) => {
                 log::warn!("Error processing image file {}: {err:?}", path.display());
-                return Ok(BinaryFileReadResult::Missing);
+                return Ok(BinaryFileReadResult::ProcessingFailed {
+                    detail: err.to_string(),
+                });
             }
         }
     } else {
@@ -1057,7 +1122,10 @@ async fn read_binary_file_context(
 
     let final_content = processed_content.unwrap_or(content);
     if final_content.len() > max_bytes {
-        return Ok(BinaryFileReadResult::Missing);
+        return Ok(BinaryFileReadResult::TooLarge {
+            size_bytes: final_content.len(),
+            limit_bytes: max_bytes,
+        });
     }
 
     let bytes_read = final_content.len();

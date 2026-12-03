@@ -156,6 +156,12 @@ pub enum FeatureFlag {
     /// completion specs.
     NativeShellCompletions,
 
+    /// 按匹配质量、最近使用情况和会话信息排列历史命令。
+    HistorySearchRankingV2,
+
+    /// 将 Shell 已配置的 fzf／atuin 快捷键交给原生选择器。
+    ShellWidgetHandoff,
+
     /// Adds avatar to the tab bar.
     AvatarInTabBar,
 
@@ -762,6 +768,8 @@ pub const PREVIEW_FLAGS: &[FeatureFlag] = &[
 /// want to enable the feature by default in app/Cargo.toml, rather than add it to RELEASE_FLAGS.
 pub const RELEASE_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::NativeShellCompletions,
+    FeatureFlag::HistorySearchRankingV2,
+    FeatureFlag::ShellWidgetHandoff,
     FeatureFlag::Autoupdate,
     FeatureFlag::Changelog,
     FeatureFlag::CrashReporting,

@@ -19,6 +19,7 @@ use crate::ai::blocklist::{
     telemetry_banner::should_collect_ai_ugc_telemetry, BlocklistAIPermissions,
 };
 use crate::ai::paths::{host_native_absolute_path, shell_native_absolute_path};
+use crate::terminal::model::session::command_executor::shell_escape_single_quotes;
 use crate::terminal::model::session::ExecuteCommandOptions;
 use crate::PrivacySettings;
 use crate::{
@@ -38,14 +39,6 @@ use super::{
 
 const GREP_TIMEOUT: Duration = Duration::from_secs(10);
 const NON_ZERO_EXIT_CODE_ERROR: &str = "Grep command exited with non-zero exit code";
-
-fn escape_double_quotes(s: &str) -> String {
-    s.replace('"', "\\\"")
-}
-
-fn powershell_escape_double_quotes(s: &str) -> String {
-    s.replace('"', "`\"")
-}
 
 /// Information about the Grep call that resulted in an error, used to send
 /// telemetry about the error.
@@ -427,6 +420,7 @@ async fn run_grep(
                 &absolute_path,
                 &session,
                 shell_launch_data,
+                shell_type,
                 &execute_directory,
             )
             .await
@@ -464,6 +458,42 @@ async fn run_ripgrep(queries: &[String], absolute_path: String) -> Result<GrepRe
 }
 
 /// Assumes that git is installed in the user's session.
+enum GrepCommandOutcome {
+    NoMatches,
+    Matches(String),
+}
+
+async fn execute_grep_command(
+    command: &str,
+    session: &Session,
+    execute_directory: &str,
+) -> Result<GrepCommandOutcome, GrepError> {
+    let command_output = session
+        .execute_command(
+            command,
+            Some(execute_directory),
+            None,
+            ExecuteCommandOptions::default(),
+        )
+        .await
+        .map_err(|e| GrepError::new(e.to_string()).with_command(command.to_string()))?;
+
+    if command_output.success() {
+        Ok(GrepCommandOutcome::Matches(
+            String::from_utf8_lossy(command_output.output()).into_owned(),
+        ))
+    } else if command_output
+        .exit_code()
+        .is_some_and(|exit_code| exit_code.value() == 1)
+    {
+        Ok(GrepCommandOutcome::NoMatches)
+    } else {
+        Err(GrepError::new_for_non_zero_exit_code()
+            .with_command(command.to_string())
+            .with_output(String::from_utf8_lossy(command_output.output()).into_owned()))
+    }
+}
+
 async fn run_git_grep_command(
     queries: &[String],
     target_path: &str,
@@ -472,35 +502,14 @@ async fn run_git_grep_command(
     shell_type: ShellType,
     execute_directory: &str,
 ) -> Result<GrepResult, GrepError> {
-    // This command works on all the shells we support (even PowerShell).
-    let mut grep_command = "git --no-pager grep --color=never --untracked -nIE".to_string();
-    for query in queries {
-        let escaped_query = format!(
-            "\"{}\"",
-            if shell_type == ShellType::PowerShell {
-                powershell_escape_double_quotes(query)
-            } else {
-                escape_double_quotes(query)
-            }
-        );
-        grep_command.push_str(format!(" -e {escaped_query}").as_str());
-    }
-    grep_command.push_str(format!(" \"{target_path}\"").as_str());
+    let grep_command = build_git_grep_command(queries, target_path, shell_type);
 
-    let command_output = session
-        .execute_command(
-            grep_command.as_str(),
-            Some(execute_directory),
-            None,
-            ExecuteCommandOptions::default(),
-        )
-        .await
-        .map_err(|e| GrepError::new(e.to_string()).with_command(grep_command.clone()))?;
-    let output = String::from_utf8_lossy(command_output.output());
-
-    if command_output.success() {
-        parse_grep_output(
-            output.as_ref(),
+    match execute_grep_command(&grep_command, session, execute_directory).await? {
+        GrepCommandOutcome::NoMatches => Ok(GrepResult::Success {
+            matched_files: vec![],
+        }),
+        GrepCommandOutcome::Matches(output) => parse_null_delimited_grep_output(
+            &output,
             shell_launch_data,
             Some(execute_directory.to_string()),
         )
@@ -508,21 +517,8 @@ async fn run_git_grep_command(
         .map_err(|e| {
             GrepError::new(e.to_string())
                 .with_command(grep_command)
-                .with_output(output.into())
-        })
-    } else if command_output
-        .exit_code()
-        .is_some_and(|exit_code| exit_code.value() == 1)
-    {
-        // If the exit code is 1, then grep completed successfully but found no
-        // matches.
-        Ok(GrepResult::Success {
-            matched_files: vec![],
-        })
-    } else {
-        Err(GrepError::new_for_non_zero_exit_code()
-            .with_command(grep_command)
-            .with_output(output.into()))
+                .with_output(output)
+        }),
     }
 }
 
@@ -531,35 +527,17 @@ async fn run_grep_command(
     target_path: &str,
     session: &Session,
     shell_launch_data: Option<ShellLaunchData>,
+    shell_type: ShellType,
     execute_directory: &str,
 ) -> Result<GrepResult, GrepError> {
-    // Summary of the options we use:
-    // * "--color=never" ensures we don't get colorized output which is harder to parse due to escape sequences
-    // * "-n" includes line numbers
-    // * "-r" performs a recursive search
-    // * "-I" ignores binary files
-    // * "-H" prints file name headers
-    // * "-E" uses extended regex expressions
-    let mut grep_command = "grep --color=never -nrIHE --devices=skip".to_string();
-    for query in queries {
-        grep_command.push_str(format!(" -e \"{}\"", escape_double_quotes(query)).as_str());
-    }
-    grep_command.push_str(format!(" \"{target_path}\"").as_str());
+    let grep_command = build_grep_command(queries, target_path, shell_type);
 
-    let command_output = session
-        .execute_command(
-            grep_command.as_str(),
-            Some(execute_directory),
-            None,
-            ExecuteCommandOptions::default(),
-        )
-        .await
-        .map_err(|e| GrepError::new(e.to_string()).with_command(grep_command.clone()))?;
-    let output = String::from_utf8_lossy(command_output.output());
-
-    if command_output.success() {
-        parse_grep_output(
-            output.as_ref(),
+    match execute_grep_command(&grep_command, session, execute_directory).await {
+        Ok(GrepCommandOutcome::NoMatches) => Ok(GrepResult::Success {
+            matched_files: vec![],
+        }),
+        Ok(GrepCommandOutcome::Matches(output)) => parse_null_delimited_grep_output(
+            &output,
             shell_launch_data,
             Some(execute_directory.to_string()),
         )
@@ -567,25 +545,113 @@ async fn run_grep_command(
         .map_err(|e| {
             GrepError::new(e.to_string())
                 .with_command(grep_command)
-                .with_output(output.into())
-        })
-    } else if command_output
-        .exit_code()
-        .is_some_and(|exit_code| exit_code.value() == 1)
-    {
-        // If the exit code is 1, then grep completed successfully but found no
-        // matches.
-        Ok(GrepResult::Success {
-            matched_files: vec![],
-        })
-    } else {
-        Err(GrepError::new_for_non_zero_exit_code()
-            .with_command(grep_command)
-            .with_output(output.into()))
+                .with_output(output)
+        }),
+        Err(null_delimited_error) => {
+            run_grep_per_file_fallback(
+                queries,
+                target_path,
+                session,
+                shell_launch_data,
+                shell_type,
+                execute_directory,
+                null_delimited_error,
+            )
+            .await
+        }
     }
 }
 
-/// Runs a PowerShell `Select-String` command.
+async fn run_grep_per_file_fallback(
+    queries: &[String],
+    target_path: &str,
+    session: &Session,
+    shell_launch_data: Option<ShellLaunchData>,
+    shell_type: ShellType,
+    execute_directory: &str,
+    original_error: GrepError,
+) -> Result<GrepResult, GrepError> {
+    let scan_command = build_grep_content_scan_command(queries, target_path, shell_type);
+    match execute_grep_command(&scan_command, session, execute_directory).await {
+        Ok(GrepCommandOutcome::NoMatches) => Ok(GrepResult::Success {
+            matched_files: vec![],
+        }),
+        Ok(GrepCommandOutcome::Matches(output)) => Ok(GrepResult::Success {
+            matched_files: parse_grep_content_scan_output(
+                &output,
+                &shell_launch_data,
+                &Some(execute_directory.to_string()),
+            ),
+        }),
+        Err(_) => Err(original_error),
+    }
+}
+
+fn build_grep_content_scan_command(
+    queries: &[String],
+    target_path: &str,
+    shell_type: ShellType,
+) -> String {
+    let list_command = build_grep_list_files_command(queries, target_path, ShellType::Bash);
+
+    let mut single_file_grep = "grep --color=never -nIE --devices=skip".to_string();
+    for query in queries {
+        single_file_grep
+            .push_str(format!(" -e {}", shell_quote_arg(query, ShellType::Bash)).as_str());
+    }
+    single_file_grep.push_str(" -- \"$f\"");
+
+    let mut script = format!("files=$({list_command}); status=$?; ");
+    script.push_str("if [ \"$status\" -gt 1 ]; then exit \"$status\"; fi; ");
+    script.push_str("if [ -n \"$files\" ]; then ");
+    script.push_str(&format!(
+        "printf '%s\\n' \"$files\" | while IFS= read -r f; do printf '\\000%s\\000' \"$f\"; {single_file_grep}; done; "
+    ));
+    script.push_str("exit 0; fi; exit 1");
+
+    format!("sh -c {}", shell_quote_arg(&script, shell_type))
+}
+
+fn parse_grep_content_scan_output(
+    output: &str,
+    shell_launch_data: &Option<ShellLaunchData>,
+    current_working_directory: &Option<String>,
+) -> Vec<GrepFileMatch> {
+    let mut segments = output.split('\0');
+    segments.next();
+
+    let mut matched_files = Vec::new();
+    let mut skipped_count = 0usize;
+    while let (Some(path), Some(content)) = (segments.next(), segments.next()) {
+        if path.is_empty() {
+            continue;
+        }
+        let matched_lines: Vec<GrepLineMatch> = parse_single_file_grep_output(content)
+            .into_iter()
+            .map(|line_number| GrepLineMatch { line_number })
+            .collect();
+        if matched_lines.is_empty() {
+            skipped_count += 1;
+            continue;
+        }
+        matched_files.push(GrepFileMatch {
+            file_path: host_native_absolute_path(
+                path,
+                shell_launch_data,
+                current_working_directory,
+            ),
+            matched_lines,
+        });
+    }
+
+    if skipped_count > 0 {
+        log::warn!(
+            "Skipped {skipped_count} file(s) that came back empty in the --null-less Grep fallback"
+        );
+    }
+    matched_files
+}
+
 async fn run_select_string_command(
     queries: &[String],
     target_path: &str,
@@ -593,17 +659,7 @@ async fn run_select_string_command(
     shell_launch_data: Option<ShellLaunchData>,
     execute_directory: &str,
 ) -> Result<GrepResult, GrepError> {
-    // We enable the `-CaseSensitive` flag to match the default behavior of grep.
-    // TODO(CODE-239): Make this command more efficient when searching a file.
-    let select_string_command = format!(
-        "Get-ChildItem -Path \"{}\" -Recurse -File | Select-String -NoEmphasis -CaseSensitive -Pattern {}",
-        target_path,
-        queries
-            .iter()
-            .map(|q| format!("\"{}\"", powershell_escape_double_quotes(q)))
-            .collect::<Vec<_>>()
-            .join(",")
-    );
+    let select_string_command = build_select_string_command(queries, target_path);
 
     let command_output = session
         .execute_command(
@@ -617,7 +673,7 @@ async fn run_select_string_command(
     let output = String::from_utf8_lossy(command_output.output());
 
     if command_output.success() {
-        parse_grep_output(
+        parse_null_delimited_grep_output(
             output.as_ref(),
             shell_launch_data,
             Some(execute_directory.to_string()),
@@ -635,42 +691,90 @@ async fn run_select_string_command(
     }
 }
 
-/// Parses the output of grep or a grep-like command into the format that we pass
-/// back to the agent.
-///
-/// Assumes the output is in the format:
-/// `{relative_file_path}:{line_number}:{line_contents}`.
-fn parse_grep_output(
+fn shell_quote_arg(value: &str, shell_type: ShellType) -> String {
+    format!("'{}'", shell_escape_single_quotes(value, shell_type))
+}
+
+fn build_git_grep_command(queries: &[String], target_path: &str, shell_type: ShellType) -> String {
+    let mut grep_command = "git --no-pager grep --color=never --untracked -nIEz".to_string();
+    for query in queries {
+        grep_command.push_str(format!(" -e {}", shell_quote_arg(query, shell_type)).as_str());
+    }
+    grep_command.push_str(format!(" {}", shell_quote_arg(target_path, shell_type)).as_str());
+    grep_command
+}
+
+fn build_grep_command(queries: &[String], target_path: &str, shell_type: ShellType) -> String {
+    let mut grep_command = "grep --color=never -nrIHE --devices=skip --null".to_string();
+    for query in queries {
+        grep_command.push_str(format!(" -e {}", shell_quote_arg(query, shell_type)).as_str());
+    }
+    grep_command.push_str(format!(" {}", shell_quote_arg(target_path, shell_type)).as_str());
+    grep_command
+}
+
+fn build_grep_list_files_command(
+    queries: &[String],
+    target_path: &str,
+    shell_type: ShellType,
+) -> String {
+    let mut grep_command = "grep --color=never -rlIE --devices=skip".to_string();
+    for query in queries {
+        grep_command.push_str(format!(" -e {}", shell_quote_arg(query, shell_type)).as_str());
+    }
+    grep_command.push_str(format!(" {}", shell_quote_arg(target_path, shell_type)).as_str());
+    grep_command
+}
+
+fn build_select_string_command(queries: &[String], target_path: &str) -> String {
+    format!(
+        "Get-ChildItem -Path {} -Recurse -File | Select-String -NoEmphasis -CaseSensitive -Pattern {} | ForEach-Object {{ \"$($_.Path)`0$($_.LineNumber)`0\" }}",
+        shell_quote_arg(target_path, ShellType::PowerShell),
+        queries
+            .iter()
+            .map(|q| shell_quote_arg(q, ShellType::PowerShell))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
+}
+
+fn parse_null_delimited_grep_output(
     output: &str,
     shell_launch_data: Option<ShellLaunchData>,
     current_working_directory: Option<String>,
 ) -> anyhow::Result<Vec<GrepFileMatch>> {
-    let mut matched_files = HashMap::new();
+    let mut matched_files: HashMap<&str, Vec<GrepLineMatch>> = HashMap::new();
+    let mut unparseable_record_count = 0usize;
+    let mut remaining = output;
 
-    for line in output.trim().split("\n") {
-        let mut parts = line.split(":");
-        let file = parts.next();
-        let line_number = parts.next();
-
-        let (Some(file), Some(line_number)) = (file, line_number) else {
-            return Err(anyhow::anyhow!(
-                "Failed to parse Grep output, unexpected format"
-            ));
-        };
-        let line_number = match line_number.parse::<usize>() {
-            Ok(line_number) => line_number,
-            Err(e) => {
-                return Err(anyhow::anyhow!(
-                    "Failed to parse line number in Grep output: {:?}",
-                    e
-                ));
+    while !remaining.is_empty() {
+        match take_null_delimited_record(remaining) {
+            Some((file, line_number, rest)) => {
+                matched_files
+                    .entry(file)
+                    .or_default()
+                    .push(GrepLineMatch { line_number });
+                remaining = rest;
             }
-        };
+            None => {
+                unparseable_record_count += 1;
+                remaining = match remaining.find('\n') {
+                    Some(index) => &remaining[index + 1..],
+                    None => "",
+                };
+            }
+        }
+    }
 
-        matched_files
-            .entry(file)
-            .or_insert_with(Vec::new)
-            .push(GrepLineMatch { line_number });
+    if unparseable_record_count > 0 {
+        log::warn!(
+            "Skipped {unparseable_record_count} unparseable record(s) of NUL-delimited Grep output"
+        );
+    }
+    if matched_files.is_empty() && unparseable_record_count > 0 {
+        return Err(anyhow::anyhow!(
+            "Failed to parse Grep output, unexpected format"
+        ));
     }
 
     Ok(matched_files
@@ -684,6 +788,51 @@ fn parse_grep_output(
             matched_lines,
         })
         .collect())
+}
+
+fn take_null_delimited_record(input: &str) -> Option<(&str, usize, &str)> {
+    let (path, after_path) = input.split_once('\0')?;
+    if path.is_empty() {
+        return None;
+    }
+
+    let digit_count = after_path
+        .bytes()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    if digit_count == 0 {
+        return None;
+    }
+    let (digits, after_digits) = after_path.split_at(digit_count);
+    let line_number = digits.parse::<usize>().ok()?;
+
+    let after_separator = match after_digits.as_bytes().first() {
+        Some(b'\0') | Some(b':') => &after_digits[1..],
+        _ => return None,
+    };
+
+    let rest = match after_separator.find('\n') {
+        Some(index) => &after_separator[index + 1..],
+        None => "",
+    };
+    Some((path, line_number, rest))
+}
+
+fn parse_single_file_grep_output(output: &str) -> Vec<usize> {
+    let mut line_numbers = Vec::new();
+    for line in output.trim().split('\n') {
+        if line.is_empty() {
+            continue;
+        }
+        let digit_count = line.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if digit_count == 0 || line.as_bytes().get(digit_count) != Some(&b':') {
+            continue;
+        }
+        if let Ok(line_number) = line[..digit_count].parse::<usize>() {
+            line_numbers.push(line_number);
+        }
+    }
+    line_numbers
 }
 
 impl Entity for GrepExecutor {

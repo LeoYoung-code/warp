@@ -6,8 +6,8 @@ use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 use crate::{
     ai::{
         agent::{
-            AIAgentAction, AIAgentActionResultType, AIAgentActionType, ReadFilesRequest,
-            ReadFilesResult,
+            AIAgentAction, AIAgentActionResultType, AIAgentActionType, ReadFilesFailedFile,
+            ReadFilesRequest, ReadFilesResult,
         },
         blocklist::BlocklistAIPermissions,
         paths::host_native_absolute_path,
@@ -172,57 +172,7 @@ impl ReadFilesExecutor {
                         .await
                         .map_err(|e| anyhow::anyhow!("Remote read failed: {e}"))?;
 
-                    if !response.failed_files.is_empty() && response.file_contexts.is_empty() {
-                        let failed = response
-                            .failed_files
-                            .iter()
-                            .map(|f| {
-                                let reason = f
-                                    .error
-                                    .as_ref()
-                                    .map(|e| e.message.as_str())
-                                    .unwrap_or("unknown error");
-                                format!("{}: {reason}", f.path)
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        return Ok(ReadFilesResult::Error(format!(
-                            "Failed to read files: {failed}"
-                        )));
-                    }
-
-                    let file_contexts = response
-                        .file_contexts
-                        .into_iter()
-                        .filter_map(|fc| {
-                            let content = match fc.content? {
-                                remote_server::proto::file_context_proto::Content::TextContent(
-                                    text,
-                                ) => crate::ai::agent::AnyFileContent::StringContent(text),
-                                remote_server::proto::file_context_proto::Content::BinaryContent(
-                                    bytes,
-                                ) => crate::ai::agent::AnyFileContent::BinaryContent(bytes),
-                            };
-                            let line_range = match (fc.line_range_start, fc.line_range_end) {
-                                (Some(start), Some(end)) => Some(start as usize..end as usize),
-                                _ => None,
-                            };
-                            let last_modified = fc.last_modified_epoch_millis.map(|ms| {
-                                std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms)
-                            });
-                            Some(crate::ai::agent::FileContext {
-                                file_name: fc.file_name,
-                                content,
-                                line_range,
-                                last_modified,
-                                line_count: fc.line_count as usize,
-                            })
-                        })
-                        .collect();
-
-                    Ok(ReadFilesResult::Success {
-                        files: file_contexts,
-                    })
+                    Ok(read_remote_files_result(response))
                 }),
                 on_complete: Box::new(|res: Result<ReadFilesResult, anyhow::Error>, _ctx| {
                     let action_result =
@@ -243,16 +193,7 @@ impl ReadFilesExecutor {
                     None,
                 )
                 .await?;
-                if result.missing_files.is_empty() {
-                    Ok(ReadFilesResult::Success {
-                        files: result.file_contexts,
-                    })
-                } else {
-                    let missing_files = result.missing_files.join(", ");
-                    Ok(ReadFilesResult::Error(format!(
-                        "These files do not exist: {missing_files}"
-                    )))
-                }
+                Ok(read_files_result(result.file_contexts, result.failed_files))
             }),
             on_complete: Box::new(|res: Result<ReadFilesResult, anyhow::Error>, _ctx| {
                 let action_result = res.unwrap_or_else(|e| ReadFilesResult::Error(e.to_string()));
@@ -273,3 +214,82 @@ impl ReadFilesExecutor {
 impl Entity for ReadFilesExecutor {
     type Event = ();
 }
+
+fn read_remote_files_result(
+    response: remote_server::proto::ReadFileContextResponse,
+) -> ReadFilesResult {
+    let mut failed_files = response
+        .failed_files
+        .into_iter()
+        .map(|failed| ReadFilesFailedFile {
+            path: failed.path,
+            message: failed
+                .error
+                .map(|error| error.message)
+                .unwrap_or_else(|| "Remote server did not provide a failure reason".to_string()),
+        })
+        .collect::<Vec<_>>();
+
+    let file_contexts = response
+        .file_contexts
+        .into_iter()
+        .filter_map(|fc| {
+            let Some(content) = fc.content else {
+                failed_files.push(ReadFilesFailedFile {
+                    path: fc.file_name,
+                    message: "Remote server returned no file content".to_string(),
+                });
+                return None;
+            };
+            let content = match content {
+                remote_server::proto::file_context_proto::Content::TextContent(text) => {
+                    crate::ai::agent::AnyFileContent::StringContent(text)
+                }
+                remote_server::proto::file_context_proto::Content::BinaryContent(bytes) => {
+                    crate::ai::agent::AnyFileContent::BinaryContent(bytes)
+                }
+            };
+            let line_range = match (fc.line_range_start, fc.line_range_end) {
+                (Some(start), Some(end)) => Some(start as usize..end as usize),
+                _ => None,
+            };
+            let last_modified = fc
+                .last_modified_epoch_millis
+                .map(|ms| std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms));
+            Some(crate::ai::agent::FileContext {
+                file_name: fc.file_name,
+                content,
+                line_range,
+                last_modified,
+                line_count: fc.line_count as usize,
+            })
+        })
+        .collect();
+
+    read_files_result(file_contexts, failed_files)
+}
+
+fn read_files_result(
+    files: Vec<crate::ai::agent::FileContext>,
+    failed_files: Vec<ReadFilesFailedFile>,
+) -> ReadFilesResult {
+    if files.is_empty() && !failed_files.is_empty() {
+        ReadFilesResult::Error(format!(
+            "Failed to read files: {}",
+            failed_files
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    } else {
+        ReadFilesResult::Success {
+            files,
+            failed_files,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "read_files_tests.rs"]
+mod tests;

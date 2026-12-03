@@ -195,3 +195,79 @@ fn test_rename_directory_parent_child_link_consistency() {
         "Child path in parent_to_child_map should match the renamed child path"
     );
 }
+
+#[test]
+fn test_cloned_file_tree_shares_storage_until_mutation_and_preserves_snapshot() {
+    let root = std_path("/repo");
+    let old_path = std_path("/repo/old.txt");
+    let renamed = std_path("/repo/renamed.txt");
+    let added = std_path("/repo/added.txt");
+    let mut tree = FileTreeEntry::new_for_directory(Arc::new(root.clone()));
+    tree.insert_child_state(
+        &root,
+        FileTreeEntryState::File(FileMetadata::from_standardized(old_path.clone(), false).into()),
+    );
+    let snapshot = tree.clone();
+    assert!(Arc::ptr_eq(&tree.state_map, &snapshot.state_map));
+    assert!(tree.rename_path(&old_path, &renamed));
+    tree.insert_entry_at_path(
+        Arc::new(added.clone()),
+        create_file_entry("/repo/added.txt"),
+    );
+    tree.get_mut(&renamed).unwrap().set_ignored(true);
+    assert!(!Arc::ptr_eq(&tree.state_map, &snapshot.state_map));
+    assert!(snapshot.contains(&old_path));
+    assert!(!snapshot.ignored(&old_path));
+    assert!(!snapshot.contains(&renamed));
+    assert!(!snapshot.contains(&added));
+    assert!(!tree.contains(&old_path));
+    assert!(tree.ignored(&renamed));
+    assert!(tree.contains(&added));
+    tree.remove(&renamed);
+    assert!(!tree.contains(&renamed));
+    assert!(snapshot.contains(&old_path));
+}
+
+#[test]
+fn test_remote_file_tree_update_does_not_change_cloned_snapshot() {
+    use crate::file_tree_update::{
+        FileNodeMetadata, FileTreeEntryUpdate, RepoMetadataUpdate, RepoNodeMetadata,
+    };
+    let root = std_path("/repo");
+    let removed = std_path("/repo/removed.txt");
+    let kept = std_path("/repo/kept.txt");
+    let added = std_path("/repo/nested/added.txt");
+    let mut tree = FileTreeEntry::new_for_directory(Arc::new(root.clone()));
+    for path in [&removed, &kept] {
+        tree.insert_child_state(
+            &root,
+            FileTreeEntryState::File(FileMetadata::from_standardized(path.clone(), false).into()),
+        );
+    }
+    let snapshot = tree.clone();
+    tree.apply_repo_metadata_update(&RepoMetadataUpdate {
+        repo_path: root,
+        remove_entries: vec![removed.clone()],
+        update_entries: vec![FileTreeEntryUpdate {
+            parent_path_to_replace: std_path("/repo/nested"),
+            subtree_metadata: vec![
+                RepoNodeMetadata::File(FileNodeMetadata {
+                    path: added.clone(),
+                    extension: Some("txt".to_owned()),
+                    ignored: false,
+                }),
+                RepoNodeMetadata::File(FileNodeMetadata {
+                    path: kept.clone(),
+                    extension: Some("txt".to_owned()),
+                    ignored: true,
+                }),
+            ],
+        }],
+    });
+    assert!(snapshot.contains(&removed));
+    assert!(!snapshot.contains(&added));
+    assert!(!snapshot.ignored(&kept));
+    assert!(!tree.contains(&removed));
+    assert!(tree.contains(&added));
+    assert!(tree.ignored(&kept));
+}

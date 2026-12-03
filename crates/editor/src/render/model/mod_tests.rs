@@ -4,6 +4,7 @@ use sum_tree::SumTree;
 use vec1::{Vec1, vec1};
 use warpui::assets::asset_cache::AssetSource;
 use warpui::{
+    App,
     color::ColorU,
     fonts::FamilyId,
     geometry::{rect::RectF, vector::vec2f},
@@ -12,12 +13,13 @@ use warpui::{
 };
 
 use super::{
-    BlockItem, BlockLocation, COMMAND_SPACING, CellLayout, DEFAULT_BLOCK_SPACINGS,
-    HiddenBlockConfig, ImageBlockConfig, LaidOutTable, ParagraphBlock, RenderState,
+    BlockItem, BlockLocation, COMMAND_SPACING, CellLayout, DEFAULT_BLOCK_SPACINGS, ElementUpdate,
+    HiddenBlockConfig, ImageBlockConfig, LaidOutTable, LayoutAction, ParagraphBlock, RenderState,
     TableBlockConfig, TableStyle,
     debug::Describe,
     table_offset_map,
     test_utils::{layout_paragraph, layout_paragraphs},
+    viewport::SizeInfo,
 };
 use crate::{
     content::{
@@ -26,6 +28,7 @@ use crate::{
             BufferBlockStyle, CodeBlockType, FormattedTable, FormattedTextFragment,
             table_cell_offset_maps,
         },
+        version::BufferVersion,
     },
     render::model::{
         Height, LayoutSummary, LineCount, RenderedSelection, SoftWrapPoint, TEXT_SPACING,
@@ -35,6 +38,126 @@ use crate::{
 use markdown_parser::{FormattedTextStyles, Hyperlink};
 use string_offset::CharOffset;
 use warpui::elements::ListIndentLevel;
+
+#[test]
+fn test_scroll_fraction_waits_for_sized_target_layout_and_is_consumed_once() {
+    App::test((), |mut app| async move {
+        let old_version = BufferVersion::new();
+        let target_version = BufferVersion::new();
+        let model = app.add_model(|_| {
+            let mut state =
+                RenderState::new_for_test(TEST_STYLES, 100.0.into_pixels(), Pixels::zero());
+            let mut content = SumTree::new();
+            content.push(mock_paragraph(1_000., 40., 100));
+            state.set_content(content);
+            state
+        });
+        model.update(&mut app, |state, ctx| {
+            state
+                .outstanding_layouts
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            state.handle_layout_action(
+                LayoutAction::ScrollToFraction {
+                    fraction: 0.65,
+                    minimum_version: target_version,
+                },
+                ctx,
+            );
+
+            // 目标版本已到，但视口尚未布局，不能把恢复请求提前消费。
+            state.apply_element_update(
+                ElementUpdate {
+                    viewport_size: None,
+                    buffer_version: Some(target_version),
+                    pending_edits_flushed: false,
+                },
+                ctx,
+            );
+            assert!(state.pending_scroll_fraction.is_some());
+            assert_eq!(state.viewport.scroll_top(), Pixels::zero());
+
+            // 视口已有尺寸，无版本或旧版本的布局仍不足以恢复新文档的位置。
+            for buffer_version in [None, Some(old_version)] {
+                state.apply_element_update(
+                    ElementUpdate {
+                        viewport_size: Some(SizeInfo {
+                            viewport_size: vec2f(100., 100.),
+                            needs_layout: false,
+                        }),
+                        buffer_version,
+                        pending_edits_flushed: false,
+                    },
+                    ctx,
+                );
+                assert!(state.pending_scroll_fraction.is_some());
+                assert_eq!(state.viewport.scroll_top(), Pixels::zero());
+            }
+
+            state.apply_element_update(
+                ElementUpdate {
+                    viewport_size: None,
+                    buffer_version: Some(target_version),
+                    pending_edits_flushed: false,
+                },
+                ctx,
+            );
+            assert!(state.pending_scroll_fraction.is_none());
+            assert!((state.scroll_fraction() - 0.65).abs() < 0.0001);
+
+            // 恢复后用户继续滚动，后续布局不能再次覆盖用户的新位置。
+            state.viewport.scroll_to_fraction(0.2, state.height());
+            state.apply_element_update(
+                ElementUpdate {
+                    viewport_size: None,
+                    buffer_version: Some(target_version),
+                    pending_edits_flushed: false,
+                },
+                ctx,
+            );
+            assert!((state.scroll_fraction() - 0.2).abs() < 0.0001);
+        });
+    });
+}
+
+#[test]
+fn test_scroll_fraction_accepts_newer_layout_and_uses_latest_request() {
+    App::test((), |mut app| async move {
+        let target_version = BufferVersion::new();
+        let newer_version = BufferVersion::new();
+        let model = app.add_model(|_| {
+            let mut state =
+                RenderState::new_for_test(TEST_STYLES, 100.0.into_pixels(), 100.0.into_pixels());
+            let mut content = SumTree::new();
+            content.push(mock_paragraph(1_000., 40., 100));
+            state.set_content(content);
+            state
+        });
+        model.update(&mut app, |state, ctx| {
+            for fraction in [0.1, 0.8] {
+                state
+                    .outstanding_layouts
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                state.handle_layout_action(
+                    LayoutAction::ScrollToFraction {
+                        fraction,
+                        minimum_version: target_version,
+                    },
+                    ctx,
+                );
+            }
+            state.apply_element_update(
+                ElementUpdate {
+                    viewport_size: None,
+                    buffer_version: Some(newer_version),
+                    pending_edits_flushed: false,
+                },
+                ctx,
+            );
+            assert!(state.pending_scroll_fraction.is_none());
+            assert!((state.scroll_fraction() - 0.8).abs() < 0.0001);
+        });
+    });
+}
 
 #[test]
 fn test_height() {

@@ -203,6 +203,11 @@ impl Handler for MockHandler {
             .push(DProtoHook::InputBuffer { value: data })
     }
 
+    fn external_shell_widget_selection(&mut self, value: ExternalShellWidgetSelectionValue) {
+        self.d_proto_hooks
+            .push(DProtoHook::ExternalShellWidgetSelection { value });
+    }
+
     fn init_subshell(&mut self, data: InitSubshellValue) {
         self.d_proto_hooks
             .push(DProtoHook::InitSubshell { value: data })
@@ -884,4 +889,38 @@ fn tmux_pane_writer_returns_original_byte_count() {
     let output_str = String::from_utf8(output).unwrap();
     assert!(output_str.starts_with("send-keys -Ht %42"));
     assert!(output_str.ends_with('\n'));
+}
+
+#[test]
+fn parse_external_shell_widget_selection() {
+    for session_id in [None, Some(42)] {
+        let selection = ExternalShellWidgetSelectionValue {
+            buffer: "echo 中文路径/文件".to_owned(),
+            session_id,
+        };
+        let hook = DProtoHook::ExternalShellWidgetSelection { value: selection };
+        let bytes = hex_encoded_dcs_string(&serde_json::to_string(&hook).unwrap());
+        let (_, handler) = parse_bytes(&bytes);
+        assert_eq!(
+            serde_json::to_value(handler.d_proto_hooks).unwrap(),
+            serde_json::to_value(vec![hook]).unwrap()
+        );
+    }
+}
+
+#[test]
+fn populate_external_shell_widget_selection_fields() {
+    let mut hook = DProtoHook::default_from_name("ExternalShellWidgetSelection").unwrap();
+    hook.populate_field("buffer".into(), "echo 中文路径".to_owned());
+    hook.populate_field("session_id".into(), "42".to_owned());
+    assert_eq!(
+        serde_json::to_value(hook).unwrap(),
+        serde_json::to_value(DProtoHook::ExternalShellWidgetSelection {
+            value: ExternalShellWidgetSelectionValue {
+                buffer: "echo 中文路径".to_owned(),
+                session_id: Some(42),
+            },
+        })
+        .unwrap()
+    );
 }

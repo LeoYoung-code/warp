@@ -28,6 +28,7 @@ test = false
 
 [dependencies]
 addr = "0.15.6"
+alphanumeric-sort = "1.5.7"
 ai.workspace = true
 anyhow.workspace = true
 arrayvec.workspace = true
@@ -405,6 +406,8 @@ embed-resource = "3.0"
 
 # Note that we support channel-specific enables for these features
 [features]
+history_search_ranking_v2 = []
+shell_widget_handoff = []
 ai_resume_button = []
 autoupdate = []
 figma_detection = []
@@ -442,6 +445,8 @@ default = [
     "less_horizontal_terminal_padding",
     "external_agent_mode_context",
     "shell_selector",
+    "history_search_ranking_v2",
+    "shell_widget_handoff",
     "minimalist_ui",
     "avatar_in_tab_bar",
     "full_screen_zen_mode",

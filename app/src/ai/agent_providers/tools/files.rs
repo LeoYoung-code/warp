@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use warp_multi_agent_api as api;
 
 use super::OpenAiTool;
+use crate::ai::agent::{redaction::redact_secrets, AnyFileContent, ReadFilesResult};
 
 #[derive(Debug, Deserialize)]
 struct Args {
@@ -136,3 +137,47 @@ pub static READ_FILES: OpenAiTool = OpenAiTool {
     from_args,
     result_to_json,
 };
+
+/// 旧版 protobuf 尚无逐文件失败字段，BYOP 直接序列化客户端结果，避免丢失失败原因。
+pub(super) fn serialize_client_result(result: &ReadFilesResult) -> Value {
+    match result {
+        ReadFilesResult::Success {
+            files,
+            failed_files,
+        } => {
+            let files = files
+                .iter()
+                .map(|file| {
+                    let content = match &file.content {
+                        AnyFileContent::StringContent(text) => text.clone(),
+                        AnyFileContent::BinaryContent(bytes) => {
+                            format!("<binary, {} bytes>", bytes.len())
+                        }
+                    };
+                    json!({ "path": file.file_name, "content": content })
+                })
+                .collect::<Vec<_>>();
+            let status = if failed_files.is_empty() {
+                "ok"
+            } else {
+                "partial_success"
+            };
+            let mut failed_files = failed_files.clone();
+            for failed in &mut failed_files {
+                redact_secrets(&mut failed.path);
+                redact_secrets(&mut failed.message);
+            }
+            json!({ "status": status, "files": files, "failed_files": failed_files })
+        }
+        ReadFilesResult::Error(message) => {
+            let mut message = message.clone();
+            redact_secrets(&mut message);
+            json!({ "status": "error", "message": message })
+        }
+        ReadFilesResult::Cancelled => json!({ "status": "cancelled" }),
+    }
+}
+
+#[cfg(test)]
+#[path = "files_tests.rs"]
+mod tests;

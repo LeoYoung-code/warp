@@ -54,9 +54,9 @@ use super::{
 };
 use super::{tmux, Secret, SecretHandle};
 use crate::terminal::model::ansi::{
-    ClearValue, CommandFinishedValue, ExitShellValue, InitShellValue, InitSshValue,
-    InitSubshellValue, PreInteractiveSSHSessionValue, PrecmdValue, PreexecValue, SSHValue,
-    SourcedRcFileForWarpValue,
+    ClearValue, CommandFinishedValue, ExitShellValue, ExternalShellWidgetSelectionValue,
+    InitShellValue, InitSshValue, InitSubshellValue, PreInteractiveSSHSessionValue, PrecmdValue,
+    PreexecValue, SSHValue, SourcedRcFileForWarpValue,
 };
 use crate::terminal::model::grid::IndexRegion;
 use crate::terminal::model::session::SessionInfo;
@@ -3021,6 +3021,11 @@ impl ansi::Handler for TerminalModel {
 
     fn input_buffer(&mut self, data: InputBufferValue) {
         delegate!(self.input_buffer(data));
+    }
+
+    fn external_shell_widget_selection(&mut self, data: ExternalShellWidgetSelectionValue) {
+        self.event_proxy
+            .send_terminal_event(Event::ExternalShellWidgetSelection(data));
     }
 
     fn init_subshell(&mut self, data: InitSubshellValue) {

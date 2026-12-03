@@ -737,3 +737,48 @@ fn test_detect_and_redact_custom_multibyte_secrets() {
 
     assert_eq!(redacted_text.text(), expected_redacted_text);
 }
+
+#[test]
+fn dismiss_secret_tooltip_reports_only_actual_changes() {
+    let mut state = SecretRedactionState::default();
+    assert!(!state.dismiss_tooltip());
+    let location = TextLocation::Query { input_index: 0 };
+    let range = SecretRange {
+        char_range: 0..3,
+        byte_range: 0..3,
+    };
+    state.show_secret_tooltip(&location, &range);
+    assert!(state.has_open_tooltip(&location, &range));
+    assert!(state.dismiss_tooltip());
+    assert!(!state.has_open_tooltip(&location, &range));
+    assert!(!state.dismiss_tooltip());
+}
+
+#[test]
+fn clear_secret_locations_reports_only_tooltips_in_the_cleared_location() {
+    let mut state = SecretRedactionState::default();
+    let query = TextLocation::Query { input_index: 0 };
+    let output = TextLocation::Output {
+        section_index: 0,
+        line_index: 0,
+    };
+    let range = SecretRange {
+        char_range: 0..3,
+        byte_range: 0..3,
+    };
+    assert!(!state.clear_user_query_locations());
+    assert!(!state.clear_output_locations());
+
+    state.show_secret_tooltip(&query, &range);
+    assert!(!state.clear_output_locations());
+    assert!(state.has_open_tooltip(&query, &range));
+    assert!(state.clear_user_query_locations());
+    assert!(!state.clear_user_query_locations());
+
+    state.show_secret_tooltip(&output, &range);
+    assert!(!state.clear_user_query_locations());
+    assert!(state.has_open_tooltip(&output, &range));
+    assert!(state.run_redaction_on_complete_output(&Default::default()));
+    assert!(!state.run_redaction_on_complete_output(&Default::default()));
+    assert!(!state.dismiss_tooltip());
+}

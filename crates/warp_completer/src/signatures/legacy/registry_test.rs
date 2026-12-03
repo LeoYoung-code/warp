@@ -232,3 +232,62 @@ fn test_alias_expansion_path_skips_multiple_flags_before_subcommand() {
     assert_eq!(found_signature.signature.name(), "get");
     assert_eq!(found_signature.token_index, 5);
 }
+
+#[test]
+fn test_signature_cache_rejects_long_ascii_and_multibyte_keys() {
+    let registry = create_test_command_registry([test_signature()]);
+    let positives = registry.signatures.signatures.len();
+    for name in ["a".repeat(256), "中".repeat(86)] {
+        assert!(registry.signature(&name).is_none());
+    }
+    assert_eq!(registry.signatures.signatures.len(), positives);
+    assert_eq!(registry.signatures.misses.len(), 0);
+}
+
+#[test]
+fn test_signature_cache_preserves_hits_and_late_registration_after_miss() {
+    let registry = create_test_command_registry([test_signature()]);
+    assert!(registry.signature("dynamic").is_none());
+    let mut dynamic = test_signature();
+    dynamic.name = "dynamic".to_owned();
+    registry.register_signature(dynamic);
+    assert_eq!(
+        registry.signature("DYNAMIC").map(|s| s.name()),
+        Some("dynamic")
+    );
+    let first = registry.signature("test").unwrap();
+    assert!(std::ptr::eq(first, registry.signature("TEST").unwrap()));
+    for index in 0..1_000 {
+        assert!(registry.signature(&format!("unknown-{index}")).is_none());
+    }
+    assert_eq!(registry.signatures.misses.len(), 256);
+    assert!(std::ptr::eq(first, registry.signature("test").unwrap()));
+    assert_eq!(
+        registry.signature("dynamic").map(|s| s.name()),
+        Some("dynamic")
+    );
+}
+
+#[test]
+fn test_signature_cache_limit_keeps_existing_command_catalog_accessible() {
+    fn longest_name(signature: &warp_command_signatures::Signature) -> usize {
+        signature
+            .subcommands()
+            .iter()
+            .map(longest_name)
+            .max()
+            .unwrap_or(0)
+            .max(signature.name.len())
+    }
+    for signature in warp_command_signatures::commands() {
+        assert!(longest_name(&signature) <= super::MAX_CACHEABLE_COMMAND_LEN);
+    }
+    let max_name = "a".repeat(super::MAX_CACHEABLE_COMMAND_LEN);
+    let mut signature = test_signature();
+    signature.name = max_name.clone();
+    let registry = create_test_command_registry([signature]);
+    assert_eq!(
+        registry.signature(&max_name).map(|s| s.name()),
+        Some(max_name.as_str())
+    );
+}

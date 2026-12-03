@@ -1338,7 +1338,7 @@ impl AIBlock {
     fn run_secret_redaction_on_user_query(
         &mut self,
         conversation_id: AIConversationId,
-        app: &AppContext,
+        ctx: &mut ViewContext<Self>,
     ) {
         self.detected_links_state
             .detected_links_by_location
@@ -1351,22 +1351,29 @@ impl AIBlock {
         {
             self.detected_links_state.currently_hovered_link_location = None;
         }
-        if self
+        let dismissed_link_tooltip = self
             .detected_links_state
             .link_location_open_tooltip
-            .as_ref()
-            .is_some_and(|location| matches!(location.location, TextLocation::Query { .. }))
-        {
-            self.detected_links_state.link_location_open_tooltip = None;
+            .take_if(|location| matches!(location.location, TextLocation::Query { .. }))
+            .is_some();
+        if dismissed_link_tooltip {
+            ctx.emit(AIBlockEvent::DismissLinkTooltip);
         }
 
-        self.secret_redaction_state.clear_user_query_locations();
+        let dismissed_secret_tooltip = self.secret_redaction_state.clear_user_query_locations();
+        if dismissed_secret_tooltip {
+            ctx.emit(AIBlockEvent::DismissSecretTooltip);
+        }
+        // 清理索引时也同步关闭父视图浮层，避免本地位置与可见状态脱节。
+        if dismissed_link_tooltip || dismissed_secret_tooltip {
+            ctx.notify();
+        }
 
-        let initial_conversation_query = BlocklistAIHistoryModel::as_ref(app)
+        let initial_conversation_query = BlocklistAIHistoryModel::as_ref(ctx)
             .conversation(&conversation_id)
             .and_then(|conversation| conversation.initial_user_query());
-        let secret_redaction_mode = get_secret_obfuscation_mode(app);
-        for (input_index, input) in self.model.inputs_to_render(app).iter().enumerate() {
+        let secret_redaction_mode = get_secret_obfuscation_mode(ctx);
+        for (input_index, input) in self.model.inputs_to_render(ctx).iter().enumerate() {
             let Some(query) = input.display_user_query(initial_conversation_query.as_ref()) else {
                 continue;
             };
@@ -2353,9 +2360,13 @@ impl AIBlock {
         // Run secret detection at the end of the stream to catch any secrets we might've missed while streaming,
         // due to secret patterns that may include whitespace within them (we delimit on whitespace with the optimized
         // secret detection approach).
-        if get_secret_obfuscation_mode(ctx).is_visually_obfuscated() {
-            self.secret_redaction_state
-                .run_redaction_on_complete_output(output);
+        if get_secret_obfuscation_mode(ctx).is_visually_obfuscated()
+            && self
+                .secret_redaction_state
+                .run_redaction_on_complete_output(output)
+        {
+            ctx.emit(AIBlockEvent::DismissSecretTooltip);
+            ctx.notify();
         }
 
         let surfaced_citations = output
@@ -4249,10 +4260,18 @@ impl AIBlock {
     }
 
     pub fn dismiss_ai_tooltips(&mut self, ctx: &mut ViewContext<Self>) {
-        self.detected_links_state.link_location_open_tooltip = None;
-        ctx.emit(AIBlockEvent::DismissLinkTooltip);
-        self.secret_redaction_state.dismiss_tooltip();
-        ctx.emit(AIBlockEvent::DismissSecretTooltip);
+        let dismissed_link_tooltip = self
+            .detected_links_state
+            .link_location_open_tooltip
+            .take()
+            .is_some();
+        if dismissed_link_tooltip {
+            ctx.emit(AIBlockEvent::DismissLinkTooltip);
+        }
+        let dismissed_secret_tooltip = self.secret_redaction_state.dismiss_tooltip();
+        if dismissed_secret_tooltip {
+            ctx.emit(AIBlockEvent::DismissSecretTooltip);
+        }
 
         // The hover state for the "open" button in linked code blocks should be reset on a focus change.
         for button_handles in self
@@ -4263,7 +4282,9 @@ impl AIBlock {
             button_handles.reset_hover_state_on_focus_change();
         }
 
-        ctx.notify();
+        if dismissed_link_tooltip || dismissed_secret_tooltip {
+            ctx.notify();
+        }
     }
 
     fn open_link(

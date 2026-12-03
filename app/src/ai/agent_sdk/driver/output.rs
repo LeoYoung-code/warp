@@ -606,6 +606,8 @@ pub mod json {
     #[derive(Serialize)]
     struct JsonFileCollectionResult<'a> {
         files: Vec<JsonFile<'a>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        failed_files: Option<&'a [crate::ai::agent::ReadFilesFailedFile]>,
     }
 
     #[derive(Serialize)]
@@ -753,11 +755,15 @@ pub mod json {
                     RequestFileEditsResult::Cancelled => Some(JsonMessage::ToolCanceled),
                 },
                 AIAgentActionResultType::ReadFiles(result) => match result {
-                    ReadFilesResult::Success { files } => Some(JsonMessage::ToolResult(
-                        JsonToolResult::ReadFiles(JsonFileCollectionResult {
+                    ReadFilesResult::Success {
+                        files,
+                        failed_files,
+                    } => Some(JsonMessage::ToolResult(JsonToolResult::ReadFiles(
+                        JsonFileCollectionResult {
                             files: JsonFile::from_file_contexts(files),
-                        }),
-                    )),
+                            failed_files: (!failed_files.is_empty()).then_some(failed_files),
+                        },
+                    ))),
                     ReadFilesResult::Error(error) => Some(JsonMessage::ToolError {
                         error: Cow::Borrowed(error.as_str()),
                     }),
@@ -778,7 +784,10 @@ pub mod json {
                             })
                             .collect();
                         Some(JsonMessage::ToolResult(JsonToolResult::Grep(
-                            JsonFileCollectionResult { files },
+                            JsonFileCollectionResult {
+                                files,
+                                failed_files: None,
+                            },
                         )))
                     }
                     GrepResult::Error(error) => Some(JsonMessage::ToolError {
@@ -796,7 +805,10 @@ pub mod json {
                             })
                             .collect();
                         Some(JsonMessage::ToolResult(JsonToolResult::FileGlob(
-                            JsonFileCollectionResult { files },
+                            JsonFileCollectionResult {
+                                files,
+                                failed_files: None,
+                            },
                         )))
                     }
                     FileGlobV2Result::Error(error) => Some(JsonMessage::ToolError {
@@ -821,7 +833,10 @@ pub mod json {
                             })
                             .collect();
                         Some(JsonMessage::ToolResult(JsonToolResult::FileGlob(
-                            JsonFileCollectionResult { files },
+                            JsonFileCollectionResult {
+                                files,
+                                failed_files: None,
+                            },
                         )))
                     }
                     FileGlobResult::Error(error) => Some(JsonMessage::ToolError {

@@ -72,3 +72,54 @@ fn sort_entries_for_file_tree_sorts_without_panicking_on_missing_children() {
 
     paths.sort_by(|a, b| sort_entries_for_file_tree(a, b, &entry));
 }
+
+#[test]
+fn sort_entries_for_file_tree_uses_natural_order_with_directory_and_dotfile_priority() {
+    let root = std_path("/repo");
+    let mut entry = FileTreeEntry::new_for_directory(Arc::new(root.clone()));
+    let directories = ["dir10", "dir2", ".dir10", ".dir2"];
+    let files = [
+        "file10.txt",
+        "file2.txt",
+        ".file10",
+        ".file2",
+        "中文10.txt",
+        "中文2.txt",
+    ];
+    let mut paths = Vec::new();
+    for name in directories {
+        let path = format!("/repo/{name}");
+        entry.insert_child_state(&root, dir_state(&path));
+        paths.push(std_path(&path));
+    }
+    for name in files {
+        let path = format!("/repo/{name}");
+        entry.insert_child_state(&root, file_state(&path));
+        paths.push(std_path(&path));
+    }
+    paths.sort_by(|a, b| sort_entries_for_file_tree(a, b, &entry));
+    let names: Vec<_> = paths.iter().map(|p| p.file_name().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            ".dir2",
+            ".dir10",
+            "dir2",
+            "dir10",
+            ".file2",
+            ".file10",
+            "file2.txt",
+            "file10.txt",
+            "中文2.txt",
+            "中文10.txt"
+        ]
+    );
+    for a in &paths {
+        for b in &paths {
+            assert_eq!(
+                sort_entries_for_file_tree(a, b, &entry).reverse(),
+                sort_entries_for_file_tree(b, a, &entry)
+            );
+        }
+    }
+}

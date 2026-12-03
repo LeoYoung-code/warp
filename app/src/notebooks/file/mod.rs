@@ -82,6 +82,8 @@ pub enum MarkdownDisplayMode {
 
 /// View for a read-only notebook backed by a file, rather than Zap Drive.
 pub struct FileNotebookView {
+    /// 在新内容布局完成后消费，保留源码与渲染视图之间的相对位置。
+    pending_scroll_fraction: Option<f32>,
     /// The location of the open file. This is cached for displaying the title and breadcrumbs.
     location: Option<FileLocation>,
     /// Read-only rich text editor used to show the notebook contents.
@@ -213,6 +215,13 @@ impl FileState {
     }
 }
 
+/// 仅在显示源码/渲染切换控件时启用快捷键。
+pub const MARKDOWN_DISPLAY_MODE_TOGGLE_CONTEXT: &str = "MarkdownDisplayModeToggle";
+// 两个方向共用名称，设置里只需重绑一次。
+pub const TOGGLE_MARKDOWN_DISPLAY_MODE_BINDING_NAME: &str = "markdown:toggle_display_mode";
+pub const TOGGLE_MARKDOWN_DISPLAY_MODE_BINDING_DESCRIPTION: &str = "切换 Markdown 渲染/源码视图";
+pub const TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING: &str = "cmdorctrl-e";
+
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;
 
@@ -230,6 +239,15 @@ pub fn init(app: &mut AppContext) {
             FileNotebookAction::ReloadFile,
         )
         .with_context_predicate(id!("FileNotebookView")),
+        EditableBinding::new(
+            TOGGLE_MARKDOWN_DISPLAY_MODE_BINDING_NAME,
+            TOGGLE_MARKDOWN_DISPLAY_MODE_BINDING_DESCRIPTION,
+            FileNotebookAction::ToggleMarkdownDisplayMode(MarkdownDisplayMode::Raw),
+        )
+        .with_context_predicate(
+            id!("FileNotebookView") & id!(MARKDOWN_DISPLAY_MODE_TOGGLE_CONTEXT) & !id!("IMEOpen"),
+        )
+        .with_key_binding(TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING),
     ])
 }
 
@@ -290,6 +308,7 @@ impl FileNotebookView {
             links,
             context_menu,
             view_position_id,
+            pending_scroll_fraction: None,
             markdown_display_mode: MarkdownDisplayMode::Rendered,
             display_mode_segmented_control,
             #[cfg(feature = "local_fs")]
@@ -302,6 +321,22 @@ impl FileNotebookView {
     #[cfg(feature = "local_fs")]
     pub fn set_code_source(&mut self, source: Option<CodeSource>) {
         self.code_source = source;
+    }
+
+    pub(crate) fn set_pending_scroll_fraction(&mut self, fraction: Option<f32>) {
+        self.pending_scroll_fraction = fraction;
+    }
+
+    fn scroll_fraction(&self, ctx: &AppContext) -> Option<f32> {
+        Some(
+            self.editor
+                .as_ref(ctx)
+                .model()
+                .as_ref(ctx)
+                .render_state()
+                .as_ref(ctx)
+                .scroll_fraction(),
+        )
     }
 
     pub fn title(&self) -> String {
@@ -325,11 +360,19 @@ impl FileNotebookView {
     /// Reset the rich text contents based on the given Markdown content.
     pub fn set_content(&mut self, content: &str, ctx: &mut ViewContext<Self>) {
         let doc_path = self.file_state.local_path().map(|p| p.to_path_buf());
+        let scroll_fraction = self.pending_scroll_fraction.take();
         self.editor.update(ctx, |editor, ctx| {
             editor.reset_with_markdown(content, ctx);
             // Set the document path for resolving relative image paths
             editor.model().update(ctx, |model, ctx| {
                 model.set_document_path(doc_path, ctx);
+                if let Some(fraction) = scroll_fraction {
+                    // 在 reset 后立即采版本，异步布局到达该版本后才恢复位置。
+                    let version = model.buffer_version(ctx);
+                    model.render_state().update(ctx, |state, _ctx| {
+                        state.scroll_to_fraction(fraction, version)
+                    });
+                }
             });
         });
     }
@@ -546,6 +589,7 @@ impl FileNotebookView {
             ctx.emit(FileNotebookEvent::Pane(PaneEvent::ReplaceWithCodePane {
                 path: path.clone(),
                 source: self.code_source.clone(),
+                scroll_fraction: self.scroll_fraction(ctx).map(ordered_float::OrderedFloat),
             }));
         }
     }
@@ -809,6 +853,14 @@ impl Entity for FileNotebookView {
 }
 
 impl View for FileNotebookView {
+    fn keymap_context(&self, _app: &AppContext) -> warpui::keymap::Context {
+        let mut context = Self::default_keymap_context();
+        if self.is_markdown_file() {
+            context.set.insert(MARKDOWN_DISPLAY_MODE_TOGGLE_CONTEXT);
+        }
+        context
+    }
+
     fn ui_name() -> &'static str {
         "FileNotebookView"
     }
@@ -917,6 +969,9 @@ impl TypedActionView for FileNotebookView {
                                 ctx.emit(FileNotebookEvent::Pane(PaneEvent::ReplaceWithCodePane {
                                     path,
                                     source: self.code_source.clone(),
+                                    scroll_fraction: self
+                                        .scroll_fraction(ctx)
+                                        .map(ordered_float::OrderedFloat),
                                 }));
                             }
                         }

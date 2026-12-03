@@ -113,19 +113,30 @@ impl LogManager {
         relative_path: impl AsRef<Path>,
         executor: Arc<Background>,
     ) -> Result<SimpleLogger, LogManagerError> {
+        self.register_with_rotation(namespace, relative_path, executor, None)
+    }
+
+    pub fn register_with_rotation(
+        &mut self,
+        namespace: &str,
+        relative_path: impl AsRef<Path>,
+        executor: Arc<Background>,
+        rotation: Option<crate::RotationConfig>,
+    ) -> Result<SimpleLogger, LogManagerError> {
         if !self.namespaces.contains(namespace) {
             return Err(LogManagerError::UnknownNamespace {
                 namespace: namespace.to_string(),
             });
         }
         let path = resolve_log_path(namespace, relative_path);
-        self.register_resolved_path(path, executor)
+        self.register_resolved_path(path, executor, rotation)
     }
 
     fn register_resolved_path(
         &mut self,
         path: PathBuf,
         executor: Arc<Background>,
+        rotation: Option<crate::RotationConfig>,
     ) -> Result<SimpleLogger, LogManagerError> {
         if let Some(existing) = self.loggers.get(&path) {
             if let Some(writer) = existing.upgrade() {
@@ -140,7 +151,7 @@ impl LogManager {
 
         // In the absence of an active logger at this path, initialize and return a new logger,
         // which truncates any existing log file on creation.
-        let logger = SimpleLogger::new(path.clone(), executor);
+        let logger = SimpleLogger::new(path.clone(), executor, rotation);
         self.loggers.insert(path, logger.downgrade());
         Ok(logger)
     }

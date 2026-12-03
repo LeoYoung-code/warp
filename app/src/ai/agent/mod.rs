@@ -1040,7 +1040,10 @@ impl<'a> std::fmt::Display for MarkdownActionResult<'a> {
                 }
             },
             AIAgentActionResultType::ReadFiles(result) => match result {
-                ReadFilesResult::Success { files } => {
+                ReadFilesResult::Success {
+                    files,
+                    failed_files,
+                } => {
                     write!(f, "\n\n**Files Read:**\n\n")?;
                     for file in files {
                         writeln!(f, "**{}**", file.file_name)?;
@@ -1049,6 +1052,12 @@ impl<'a> std::fmt::Display for MarkdownActionResult<'a> {
                             if !text.trim().is_empty() {
                                 writeln!(f, "```\n{text}\n```\n")?;
                             }
+                        }
+                    }
+                    if !failed_files.is_empty() {
+                        writeln!(f, "**Failed Reads:**")?;
+                        for failed in failed_files {
+                            writeln!(f, "- {failed}")?;
                         }
                     }
                     Ok(())

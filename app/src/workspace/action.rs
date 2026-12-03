@@ -238,6 +238,8 @@ pub enum WorkspaceAction {
     ClickedAIAssistantIcon,
     ToggleKeybindingsPage,
     ShowCommandSearch(CommandSearchOptions),
+    TriggerExternalCtrlTFileSearch,
+    TriggerExternalAltCDirectorySearch,
     CreatePersonalNotebook,
     ImportToPersonalDrive,
     CreatePersonalWorkflow,
@@ -747,6 +749,8 @@ impl WorkspaceAction {
             | ToggleAIAssistant
             | ToggleKeybindingsPage
             | ShowCommandSearch(_)
+            | TriggerExternalCtrlTFileSearch
+            | TriggerExternalAltCDirectorySearch
             | ToggleMouseReporting
             | ToggleScrollReporting
             | ToggleFocusReporting

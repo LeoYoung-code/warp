@@ -443,6 +443,7 @@ pub struct RenderState {
 
     pending_edits: Mutex<Vec<PendingLayout>>,
     pending_selection_change: Mutex<Option<PendingSelectionUpdate>>,
+    pending_scroll_fraction: Option<PendingScrollFraction>,
     layout_options: RenderLayoutOptions,
 
     /// Optional path to the document being rendered, used for resolving relative paths
@@ -1774,6 +1775,7 @@ impl RenderState {
             #[cfg(any(test, feature = "test-util"))]
             outstanding_layouts: Default::default(),
             pending_selection_change: Mutex::new(None),
+            pending_scroll_fraction: None,
             layout_options: Default::default(),
             document_path: None,
             hidden_lines,
@@ -2193,6 +2195,18 @@ impl RenderState {
         ScrollPositionSnapshot::from_scroll_top(self)
     }
 
+    pub fn scroll_fraction(&self) -> f32 {
+        self.viewport.scroll_fraction(self.height())
+    }
+
+    /// 调用方应在内容更新后采集版本；布局到达该版本且视口有尺寸后再恢复比例。
+    pub fn scroll_to_fraction(&mut self, fraction: f32, minimum_version: BufferVersion) {
+        self.submit_layout_action(LayoutAction::ScrollToFraction {
+            fraction,
+            minimum_version,
+        })
+    }
+
     pub fn scroll_data_horizontal(&self) -> ScrollData {
         let mut visible_px = self.viewport.width();
         let total_size = self.width();
@@ -2386,6 +2400,17 @@ impl RenderState {
                     ctx.notify();
                 }
             }
+            LayoutAction::ScrollToFraction {
+                fraction,
+                minimum_version,
+            } => {
+                // 等待目标版本布局完成，避免新视图的零高度把位置截断到顶部。
+                self.pending_scroll_fraction = Some(PendingScrollFraction {
+                    fraction,
+                    minimum_version,
+                });
+                ctx.notify();
+            }
             LayoutAction::LayoutTemporaryBlock(blocks) => {
                 // If we are performing layout lazily, push the temporary blocks to the pending edits queue which is flushed
                 // at editor element layout time
@@ -2539,6 +2564,23 @@ impl RenderState {
                 // Don't emit this event when the channel has more current updates
                 // to process. This is to avoid emitting events when the viewport info is stale.
                 ctx.emit(RenderEvent::ViewportUpdated(update.buffer_version));
+            }
+        }
+
+        if let Some(pending) = self.pending_scroll_fraction.take() {
+            let version_ready = self.viewport.height() > Pixels::zero()
+                && update
+                    .buffer_version
+                    .is_some_and(|laid_out| laid_out >= pending.minimum_version);
+            if version_ready {
+                if self
+                    .viewport
+                    .scroll_to_fraction(pending.fraction, self.height())
+                {
+                    ctx.notify();
+                }
+            } else {
+                self.pending_scroll_fraction = Some(pending);
             }
         }
     }
@@ -3313,6 +3355,11 @@ struct PendingSelectionUpdate {
     buffer_version: BufferVersion,
 }
 
+struct PendingScrollFraction {
+    fraction: f32,
+    minimum_version: BufferVersion,
+}
+
 /// A change to the rendering state that's processed by the background layout task.
 #[derive(Debug, Clone)]
 enum LayoutAction {
@@ -3335,6 +3382,10 @@ enum LayoutAction {
     },
     /// Scroll to a snapshotted scroll position.
     ScrollTo(ScrollPositionSnapshot),
+    ScrollToFraction {
+        fraction: f32,
+        minimum_version: BufferVersion,
+    },
 }
 
 impl From<Pixels> for Height {

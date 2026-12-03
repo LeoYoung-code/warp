@@ -7,6 +7,8 @@ use memo_map::MemoMap;
 use std::collections::HashMap;
 use warp_command_signatures::{Argument, DynamicCompletionData, IsArgumentOptional, Signature};
 
+use super::miss_cache::MissCache;
+
 pub enum SignatureResult<'a> {
     /// Successfully parsed the signature. We are returning the signature at the token to complete on.
     Success(SignatureAtTokenIndex<'a>),
@@ -18,6 +20,8 @@ pub enum SignatureResult<'a> {
 
 type SignatureLookupFn = dyn 'static + Send + Sync + Fn(&str) -> Option<Signature>;
 
+const MAX_CACHEABLE_COMMAND_LEN: usize = 255;
+
 /// A simple structure to cache parsed command signatures.  These are stored as
 /// JSON, so this makes it easy for us to lazily load and parse the JSON when
 /// a command signature is needed, and only need to do that parsing work once
@@ -27,12 +31,9 @@ struct SignatureCache {
     /// for it.  Should return None if there is no signature available for the
     /// given command.
     lookup_fn: Box<SignatureLookupFn>,
-    /// A map from command name to the signature for the command, if any.  The
-    /// use of [`MemoMap`] here allows us to safely return references to the
-    /// contained signatures (as the map internally is an append-only
-    /// structure).  This stores an `Option<Signature>` in order to also store
-    /// our knowledge of commands for which we do _not_ have a signature.
-    signatures: MemoMap<String, Option<Signature>>,
+    /// 成功签名保持稳定引用；不存在的命令单独进入有界缓存。
+    signatures: MemoMap<String, Signature>,
+    misses: MissCache,
 }
 
 impl SignatureCache {
@@ -40,6 +41,7 @@ impl SignatureCache {
         Self {
             lookup_fn,
             signatures: Default::default(),
+            misses: Default::default(),
         }
     }
 
@@ -49,19 +51,35 @@ impl SignatureCache {
         } else {
             command
         };
+        // 先按字节限长，避免任意长输入的分配和失败缓存增长。
+        if command.len() > MAX_CACHEABLE_COMMAND_LEN {
+            return None;
+        }
         let command = command.to_lowercase();
-        self.signatures
-            .get_or_insert(&command, || (self.lookup_fn)(&command))
-            .as_ref()
+        if let Some(signature) = self.signatures.get(command.as_str()) {
+            return Some(signature);
+        }
+        if self.misses.contains(command.as_str()) {
+            return None;
+        }
+        match (self.lookup_fn)(&command) {
+            Some(signature) => Some(
+                self.signatures
+                    .get_or_insert(command.as_str(), || signature),
+            ),
+            None => {
+                self.misses.insert(command);
+                None
+            }
+        }
     }
 
     /// Inserts the given `Signature` into the underlying map, keyed by `Signature::name`.
     ///
-    /// If there is already a cached value for the given `Signature::name`, this is a no-op (even
-    /// if the cached value is `None`).
+    /// 已有成功签名不被替换；之前查找失败的名称仍可注册。
     fn insert(&self, signature: Signature) {
         self.signatures
-            .insert(signature.name.to_lowercase(), Some(signature));
+            .insert(signature.name.to_lowercase(), signature);
     }
 }
 
@@ -131,7 +149,7 @@ impl CommandRegistry {
         self.signatures
             .signatures
             .iter()
-            .filter_map(|(key, signature)| signature.as_ref().map(|_| key.as_str()))
+            .map(|(key, _)| key.as_str())
             .collect::<Vec<_>>()
             .into_iter()
     }

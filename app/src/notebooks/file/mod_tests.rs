@@ -1,4 +1,4 @@
-use std::{path::Path, sync::Arc};
+use std::{io::Write, path::Path, sync::Arc, time::Duration};
 
 use pathfinder_geometry::vector::vec2f;
 
@@ -8,7 +8,7 @@ use repo_metadata::{repositories::DetectedRepositories, watcher::DirectoryWatche
 use warp_core::ui::appearance::Appearance;
 #[cfg(feature = "local_fs")]
 use warp_files::FileModel;
-use warpui::{platform::WindowStyle, App, SingletonEntity, View};
+use warpui::{platform::WindowStyle, r#async::Timer, App, SingletonEntity, View};
 
 use crate::terminal::keys::TerminalKeybindings;
 use crate::{
@@ -90,6 +90,66 @@ fn test_load_local() {
 
             // Rendering should not panic.
             handle.as_ref(ctx).render(ctx);
+        });
+    });
+}
+
+#[test]
+fn test_loaded_markdown_restores_scroll_after_real_viewport_layout() {
+    App::test((), |mut app| async move {
+        init_app(&mut app);
+        let mut file = tempfile::Builder::new().suffix(".md").tempfile().unwrap();
+        for section in 1..=200 {
+            writeln!(
+                file,
+                "## SECTION-{section:03}\n\n这是用于滚动恢复测试的正文。\n"
+            )
+            .unwrap();
+        }
+        let (window_id, handle) = app.add_window(WindowStyle::NotStealFocus, FileNotebookView::new);
+        handle
+            .update(&mut app, |view, ctx| {
+                view.set_pending_scroll_fraction(Some(0.65));
+                view.open_local(file.path(), Some(Arc::new(Session::test())), ctx);
+                let file_id = view.file_id.expect("应开始读取 Markdown 文件");
+                let future = FileModel::as_ref(ctx)
+                    .get_future_handle(file_id)
+                    .expect("应存在文件读取任务");
+                ctx.await_spawned_future(future.future_id())
+            })
+            .await;
+
+        let render_state = handle.read(&app, |view, ctx| {
+            assert!(matches!(view.file_state, FileState::Loaded(_)));
+            view.editor
+                .as_ref(ctx)
+                .model()
+                .as_ref(ctx)
+                .render_state()
+                .clone()
+        });
+        app.read(|ctx| render_state.as_ref(ctx).layout_complete())
+            .await;
+
+        // 使用真实的元素布局和异步尺寸重排，覆盖零宽视口到可见预览的完整链路。
+        for _ in 0..3 {
+            app.update(|ctx| {
+                let presenter = ctx.presenter(window_id).unwrap();
+                presenter
+                    .borrow_mut()
+                    .build_scene(vec2f(900., 600.), 1., None, ctx);
+            });
+            Timer::after(Duration::from_millis(10)).await;
+            app.read(|ctx| render_state.as_ref(ctx).layout_complete())
+                .await;
+        }
+
+        handle.read(&app, |view, ctx| {
+            let actual = view.scroll_fraction(ctx).unwrap();
+            assert!(
+                (actual - 0.65).abs() < 0.02,
+                "真实布局后应保留滚动比例，实际为 {actual}"
+            );
         });
     });
 }
@@ -213,5 +273,43 @@ fn test_file_notebook_mermaid_context_menu_does_not_show_copy_image() {
             let item_names = file_notebook.context_menu.item_names(ctx);
             assert!(!item_names.contains(&"Copy image"));
         });
+    });
+}
+
+#[test]
+fn test_markdown_toggle_shortcut_only_handled_for_toggleable_files() {
+    App::test((), |mut app| async move {
+        init_app(&mut app);
+        app.update(super::init);
+        let (window_id, handle) = app.add_window(WindowStyle::NotStealFocus, FileNotebookView::new);
+        let session = Arc::new(Session::test());
+        let keystroke =
+            warpui::keymap::Keystroke::parse(super::TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING)
+                .unwrap();
+        let press_shortcut = |app: &App| {
+            app.dispatch_keystroke(window_id, &[handle.id()], &keystroke, false)
+                .unwrap()
+        };
+
+        assert!(
+            !press_shortcut(&app),
+            "a pane with no file has no raw view to switch to"
+        );
+
+        handle.update(&mut app, |file_notebook, ctx| {
+            file_notebook.open_local("../README.md", Some(session.clone()), ctx);
+        });
+        assert!(
+            press_shortcut(&app),
+            "a rendered Markdown file should be toggleable from the keyboard"
+        );
+
+        handle.update(&mut app, |file_notebook, ctx| {
+            file_notebook.open_local("../Cargo.toml", Some(session), ctx);
+        });
+        assert!(
+            !press_shortcut(&app),
+            "a file without a Rendered/Raw toggle should not respond to the shortcut"
+        );
     });
 }

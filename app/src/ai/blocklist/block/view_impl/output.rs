@@ -445,10 +445,30 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                             AIAgentActionResultType::ReadFiles(
                                                 ReadFilesResult::Success {
                                                     files: file_contexts,
+                                                    failed_files,
                                                 },
                                             ),
                                         ..
                                     }) => {
+                                        for failed in failed_files {
+                                            let formatted_text = render_requested_action_body_text(
+                                                format!("读取失败：{failed}").into(),
+                                                appearance.ui_font_family(),
+                                                app,
+                                            );
+                                            output_items.add_child(
+                                                RenderableAction::new_with_formatted_text(
+                                                    formatted_text,
+                                                    app,
+                                                )
+                                                .with_icon(
+                                                    inline_action_icons::red_x_icon(appearance)
+                                                        .finish(),
+                                                )
+                                                .render(app)
+                                                .finish(),
+                                            );
+                                        }
                                         if file_contexts.is_empty() {
                                             // Empty file contexts — render as a failed
                                             // action so the user sees the error instead
@@ -476,6 +496,32 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                             props.shell_launch_data,
                                             props.current_working_directory,
                                         )
+                                    }
+                                    Some(AIAgentActionResult {
+                                        result:
+                                            AIAgentActionResultType::ReadFiles(ReadFilesResult::Error(
+                                                error,
+                                            )),
+                                        ..
+                                    }) => {
+                                        let formatted_text = render_requested_action_body_text(
+                                            format!("读取失败：{error}").into(),
+                                            appearance.ui_font_family(),
+                                            app,
+                                        );
+                                        output_items.add_child(
+                                            RenderableAction::new_with_formatted_text(
+                                                formatted_text,
+                                                app,
+                                            )
+                                            .with_icon(
+                                                inline_action_icons::red_x_icon(appearance)
+                                                    .finish(),
+                                            )
+                                            .render(app)
+                                            .finish(),
+                                        );
+                                        continue;
                                     }
                                     // if not completed/successful, generate a user message without line count
                                     _ => files

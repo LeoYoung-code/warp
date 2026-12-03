@@ -1117,11 +1117,14 @@ pub enum PaneEvent {
     ClearHoveredTabIndex,
     #[cfg(feature = "local_fs")]
     ReplaceWithCodePane {
+        /// 原视图的相对滚动位置，使用有序浮点以保留事件的 Eq 语义。
+        scroll_fraction: Option<ordered_float::OrderedFloat<f32>>,
         path: std::path::PathBuf,
         source: Option<crate::code::editor_management::CodeSource>,
     },
     #[cfg(feature = "local_fs")]
     ReplaceWithFilePane {
+        scroll_fraction: Option<ordered_float::OrderedFloat<f32>>,
         path: std::path::PathBuf,
         source: Option<crate::code::editor_management::CodeSource>,
     },

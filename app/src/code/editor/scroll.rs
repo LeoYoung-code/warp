@@ -27,6 +27,7 @@ impl ScrollWheelBehavior {
 pub enum ScrollPosition {
     LineAndColumn(LineAndColumnArg),
     FocusedDiffHunk,
+    Fraction(f32),
 }
 
 /// We don't want to scroll to the provided line number until the content has

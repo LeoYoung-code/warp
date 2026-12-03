@@ -30,6 +30,7 @@ use warp_core::channel::{Channel, ChannelState};
 use warp_core::features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::ICON_DIMENSIONS;
+use warp_editor::model::CoreEditorModel;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_util::path::LineAndColumnArg;
 use warpui::elements::Rect;
@@ -56,7 +57,11 @@ use warpui::{
 
 use crate::{
     menu::{MenuItem, MenuItemFields},
-    notebooks::file::{is_markdown_file, MarkdownDisplayMode},
+    notebooks::file::{
+        is_markdown_file, MarkdownDisplayMode, MARKDOWN_DISPLAY_MODE_TOGGLE_CONTEXT,
+        TOGGLE_MARKDOWN_DISPLAY_MODE_BINDING_DESCRIPTION,
+        TOGGLE_MARKDOWN_DISPLAY_MODE_BINDING_NAME, TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING,
+    },
     search::{files::icon::icon_from_file_path, ItemHighlightState},
     tab::TAB_BAR_BORDER_HEIGHT,
     ui_components::{blended_colors, buttons::icon_button},
@@ -138,6 +143,16 @@ pub fn init(app: &mut AppContext) {
         )
         .with_context_predicate(id!("CodeEditorView"))
         .with_key_binding("cmdorctrl-r u"),
+        #[cfg(feature = "local_fs")]
+        EditableBinding::new(
+            TOGGLE_MARKDOWN_DISPLAY_MODE_BINDING_NAME,
+            TOGGLE_MARKDOWN_DISPLAY_MODE_BINDING_DESCRIPTION,
+            CodeViewAction::RenderMarkdown,
+        )
+        .with_context_predicate(
+            id!("CodeView") & id!(MARKDOWN_DISPLAY_MODE_TOGGLE_CONTEXT) & !id!("IMEOpen"),
+        )
+        .with_key_binding(TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING),
     ]);
 }
 
@@ -273,6 +288,20 @@ pub struct CodeView {
 }
 
 impl CodeView {
+    /// 在文件加载、布局完成后恢复 Markdown 切换前的相对滚动位置。
+    pub(crate) fn set_pending_scroll_fraction(&self, fraction: f32, ctx: &mut ViewContext<Self>) {
+        if let Some(tab) = self.tab_group.get(self.active_tab_index) {
+            tab.editor_view.update(ctx, |editor, ctx| {
+                editor.set_pending_scroll(ScrollPosition::Fraction(fraction), ctx);
+            });
+        }
+    }
+
+    fn scroll_fraction(&self, ctx: &AppContext) -> Option<f32> {
+        let tab = self.tab_group.get(self.active_tab_index)?;
+        Some(tab.editor_view.as_ref(ctx).scroll_fraction(ctx))
+    }
+
     fn new_internal(source: CodeSource, ctx: &mut ViewContext<Self>) -> Self {
         let pane_configuration = ctx.add_model(|_ctx| PaneConfiguration::new(""));
         let window_id = ctx.window_id();
@@ -393,9 +422,24 @@ impl CodeView {
         let index = self.active_tab_index;
 
         if !rendered {
+            let fraction = self
+                .tab_at(index)
+                .and_then(|tab| tab.rendered_markdown_view.as_ref())
+                .map(|view| {
+                    view.as_ref(ctx)
+                        .model()
+                        .as_ref(ctx)
+                        .render_state()
+                        .as_ref(ctx)
+                        .scroll_fraction()
+                });
+            if let Some(fraction) = fraction {
+                self.set_pending_scroll_fraction(fraction, ctx);
+            }
             if let Some(tab) = self.tab_group.get_mut(index) {
                 tab.rendered_markdown_view = None;
             }
+            self.focus(ctx);
             ctx.notify();
             return;
         }
@@ -430,13 +474,24 @@ impl CodeView {
             view.set_interaction_state(InteractionState::Selectable, ctx);
             view
         });
+        let fraction = self.scroll_fraction(ctx);
         rendered_view.update(ctx, |editor, ctx| {
             editor.reset_with_markdown(&content, ctx);
+            if let Some(fraction) = fraction {
+                editor.model().update(ctx, |model, ctx| {
+                    let version = model.buffer_version(ctx);
+                    model.render_state().update(ctx, |state, _ctx| {
+                        state.scroll_to_fraction(fraction, version)
+                    });
+                });
+            }
         });
 
         if let Some(tab) = self.tab_group.get_mut(index) {
             tab.rendered_markdown_view = Some(rendered_view);
         }
+        // 焦点跟随可见编辑器，后续快捷键才能沿当前视图链继续切换。
+        self.focus(ctx);
         ctx.notify();
     }
 
@@ -832,7 +887,11 @@ impl CodeView {
 
     pub fn focus(&self, ctx: &mut ViewContext<Self>) {
         if let Some(tab) = self.tab_at(self.active_tab_index) {
-            ctx.focus(&tab.editor_view);
+            if let Some(rendered) = &tab.rendered_markdown_view {
+                ctx.focus(rendered);
+            } else {
+                ctx.focus(&tab.editor_view);
+            }
         }
     }
 
@@ -2315,6 +2374,14 @@ impl Entity for CodeView {
 }
 
 impl View for CodeView {
+    fn keymap_context(&self, _app: &AppContext) -> warpui::keymap::Context {
+        let mut context = Self::default_keymap_context();
+        if self.markdown_mode_segmented_control.is_some() {
+            context.set.insert(MARKDOWN_DISPLAY_MODE_TOGGLE_CONTEXT);
+        }
+        context
+    }
+
     fn ui_name() -> &'static str {
         "CodeView"
     }
@@ -2425,6 +2492,17 @@ impl TypedActionView for CodeView {
             }
             #[cfg(feature = "local_fs")]
             CodeViewAction::RenderMarkdown => {
+                if self
+                    .tab_at(self.active_tab_index)
+                    .is_some_and(|tab| matches!(tab.location, Some(BufferLocation::Remote(_))))
+                {
+                    let rendered = self
+                        .tab_at(self.active_tab_index)
+                        .is_some_and(|tab| tab.rendered_markdown_view.is_some());
+                    self.set_remote_markdown_rendered(!rendered, ctx);
+                    self.update_markdown_mode_segmented_control(ctx);
+                    return;
+                }
                 let path = self.local_path(ctx).or_else(|| {
                     self.tab_at(self.active_tab_index)
                         .and_then(|t| t.path.clone())
@@ -2432,6 +2510,8 @@ impl TypedActionView for CodeView {
 
                 if let Some(path) = path {
                     let source = self.source.clone();
+                    let scroll_fraction =
+                        self.scroll_fraction(ctx).map(ordered_float::OrderedFloat);
                     if self.active_tab_has_unsaved_changes(ctx) {
                         self.save_local(
                             self.active_tab_index,
@@ -2440,6 +2520,7 @@ impl TypedActionView for CodeView {
                                     ctx.emit(CodeViewEvent::Pane(PaneEvent::ReplaceWithFilePane {
                                         path: path.clone(),
                                         source: Some(source.clone()),
+                                        scroll_fraction,
                                     }));
                                 }
                             })),
@@ -2449,6 +2530,7 @@ impl TypedActionView for CodeView {
                         ctx.emit(CodeViewEvent::Pane(PaneEvent::ReplaceWithFilePane {
                             path,
                             source: Some(source),
+                            scroll_fraction,
                         }));
                     }
                 }
@@ -2580,3 +2662,7 @@ fn render_unsaved_changes_icon(color: ColorU) -> Box<dyn Element> {
     .with_height(8.)
     .finish()
 }
+
+#[cfg(all(test, feature = "local_fs"))]
+#[path = "view_markdown_tests.rs"]
+mod markdown_tests;

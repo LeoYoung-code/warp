@@ -186,7 +186,8 @@ impl SecretRedactionState {
     /// A bit of an edge case, but this is required when the user accepts a 'suggest new conversation' action
     /// for an existing query. This query becomes the first query in a new conversation, and we prefix '/agent'
     /// to all initial user queries, so detected secret ranges (if any) become stale.
-    pub fn clear_user_query_locations(&mut self) {
+    /// 返回是否清掉了已打开的提示位置，调用方据此同步关闭父视图浮层。
+    pub fn clear_user_query_locations(&mut self) -> bool {
         self.detected_secrets
             .retain(|location, _| !matches!(location, TextLocation::Query { .. }));
 
@@ -198,17 +199,14 @@ impl SecretRedactionState {
             self.currently_hovered_secret_location = None;
         }
 
-        if self
-            .secret_location_open_tooltip
-            .as_ref()
-            .is_some_and(|location| matches!(location.location, TextLocation::Query { .. }))
-        {
-            self.secret_location_open_tooltip = None;
-        }
+        self.secret_location_open_tooltip
+            .take_if(|location| matches!(location.location, TextLocation::Query { .. }))
+            .is_some()
     }
 
     /// 清理所有 output 位置的脱敏结果，保留 query 的脱敏状态。
-    pub fn clear_output_locations(&mut self) {
+    /// 返回是否清掉了已打开的提示位置，调用方据此同步关闭父视图浮层。
+    pub fn clear_output_locations(&mut self) -> bool {
         self.detected_secrets
             .retain(|location, _| !matches!(location, TextLocation::Output { .. }));
 
@@ -220,13 +218,9 @@ impl SecretRedactionState {
             self.currently_hovered_secret_location = None;
         }
 
-        if self
-            .secret_location_open_tooltip
-            .as_ref()
-            .is_some_and(|location| matches!(location.location, TextLocation::Output { .. }))
-        {
-            self.secret_location_open_tooltip = None;
-        }
+        self.secret_location_open_tooltip
+            .take_if(|location| matches!(location.location, TextLocation::Output { .. }))
+            .is_some()
     }
 
     pub fn show_secret_tooltip(
@@ -241,8 +235,8 @@ impl SecretRedactionState {
         self.get_secret_mut(location, secret_range)
     }
 
-    pub fn dismiss_tooltip(&mut self) {
-        self.secret_location_open_tooltip = None;
+    pub fn dismiss_tooltip(&mut self) -> bool {
+        self.secret_location_open_tooltip.take().is_some()
     }
 
     pub fn set_obfuscated(
@@ -638,10 +632,12 @@ impl SecretRedactionState {
         }
     }
 
-    pub fn run_redaction_on_complete_output(&mut self, output: &AIAgentOutput) {
+    /// 返回完整重扫是否清掉了已打开的提示位置。
+    pub fn run_redaction_on_complete_output(&mut self, output: &AIAgentOutput) -> bool {
         // Delete all output secrets as we'll be rescanning the entire output.
-        self.clear_output_locations();
+        let dismissed_tooltip = self.clear_output_locations();
         self.run_redaction_on_output_with_starting_section_index(output, 0, true);
+        dismissed_tooltip
     }
 
     fn rerun_secret_detection_for_output_line(

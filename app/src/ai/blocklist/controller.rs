@@ -2693,8 +2693,12 @@ impl BlocklistAIController {
         request_id: &str,
         result: &AIAgentActionResult,
     ) -> warp_multi_agent_api::Message {
-        let structured_result =
-            crate::ai::agent_providers::tools::action_result_to_msg_result(result);
+        // 旧版协议没有逐文件失败字段，读取结果沿用 BYOP JSON 通道完整保存。
+        let structured_result = if matches!(result.result, AIAgentActionResultType::ReadFiles(_)) {
+            None
+        } else {
+            crate::ai::agent_providers::tools::action_result_to_msg_result(result)
+        };
         let server_message_data = if structured_result.is_none() {
             let status = if result.result.is_cancelled() {
                 "cancelled"
@@ -4082,3 +4086,7 @@ fn byop_get_running_command_for_lrc(terminal_model: &TerminalModel) -> Option<Ru
         is_alt_screen_active,
     })
 }
+
+#[cfg(test)]
+#[path = "controller_tests.rs"]
+mod tests;

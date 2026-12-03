@@ -236,3 +236,35 @@ fn test_parse_git_status_file_without_spaces_still_works() {
     assert_eq!(result[0].0, std::path::PathBuf::from("simple.txt"));
     assert_eq!(result[0].1, GitFileStatus::Modified);
 }
+
+#[cfg(all(feature = "local_fs", not(windows)))]
+#[tokio::test]
+async fn test_oversized_untracked_diff_is_rejected_before_creating_hunks() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = PathBuf::from("large.txt");
+    std::fs::write(dir.path().join(&file), "line\n".repeat(1_000_000)).unwrap();
+    let diff =
+        DiffStateModel::get_file_diff(dir.path(), &file, &GitFileStatus::Untracked, false, None)
+            .await
+            .unwrap();
+    assert_eq!(diff.size, DiffSize::Unrenderable);
+    assert!(diff.hunks.is_empty());
+    assert!(!diff.is_binary);
+    assert_eq!(diff.max_line_number, 0);
+    assert_eq!(diff.file_path, file);
+}
+
+#[cfg(all(feature = "local_fs", not(windows)))]
+#[tokio::test]
+async fn test_small_untracked_diff_still_creates_hunks() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = PathBuf::from("small.txt");
+    std::fs::write(dir.path().join(&file), "中文内容\nsecond line\n").unwrap();
+    let diff =
+        DiffStateModel::get_file_diff(dir.path(), &file, &GitFileStatus::Untracked, false, None)
+            .await
+            .unwrap();
+    assert_eq!(diff.size, DiffSize::Normal);
+    assert!(!diff.hunks.is_empty());
+    assert_eq!(diff.additions(), 2);
+}

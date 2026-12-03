@@ -1785,12 +1785,12 @@ fn file_context_result_to_proto(result: ReadFileContextResult) -> ReadFileContex
         .collect();
 
     let failed_files = result
-        .missing_files
+        .failed_files
         .into_iter()
-        .map(|path| FailedFileRead {
-            path,
+        .map(|failed| FailedFileRead {
+            path: failed.path,
             error: Some(FileOperationError {
-                message: "File not found or could not be read".to_string(),
+                message: failed.message,
             }),
         })
         .collect();

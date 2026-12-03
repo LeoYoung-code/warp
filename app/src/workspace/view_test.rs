@@ -75,7 +75,14 @@ use warpui::AddSingletonModel;
 use warpui::{platform::WindowStyle, App, ViewHandle};
 
 fn initialize_app(app: &mut App) {
+    // 工作区会创建 SSH 侧栏；使用内存库隔离测试，避免读取用户数据库。
+    warp_ssh_manager::db::set_database_path(std::path::PathBuf::from(":memory:"));
     initialize_settings_for_tests(app);
+    crate::settings::language::LanguageSettings::register(app);
+    crate::settings::network::NetworkSettings::register(app);
+    crate::settings::CloudSyncSettings::register(app);
+    crate::settings::AutoupdateSettings::register(app);
+    app.add_singleton_model(crate::settings::network_secrets::ProxyCredentials::new);
 
     // Add the necessary singleton models to the App
     app.add_singleton_model(|_| AuthStateProvider::new_for_test());
@@ -113,7 +120,16 @@ fn initialize_app(app: &mut App) {
     // Zap(本地化,Phase 5):`PreferencesSyncer` 已物理删除,test singleton 不再需要。
     app.add_singleton_model(|_| BlocklistAIHistoryModel::new_for_test());
     app.add_singleton_model(|_| CLIAgentSessionsModel::new());
+    app.add_singleton_model(crate::terminal::cli_agent::CLIAgentInstallModel::new);
+    app.add_singleton_model(crate::notifications::model::NotificationsModel::new);
+    #[cfg(not(target_family = "wasm"))]
+    app.add_singleton_model(crate::system::SystemInfo::new);
     app.add_singleton_model(AgentConversationsModel::new);
+    app.add_singleton_model(crate::ai::agent_providers::AgentProviderSecrets::new);
+    app.add_singleton_model(crate::settings::CloudSyncTokenStore::new);
+    app.add_singleton_model(
+        crate::terminal::view::inline_banner::ByoLlmAuthBannerSessionState::new,
+    );
     app.add_singleton_model(LLMPreferences::new);
     app.add_singleton_model(|_| SettingsPaneManager::new());
     app.add_singleton_model(|_| AIFactManager::new());
@@ -2400,3 +2416,468 @@ fn test_standard_tab_context_menu_shows_hover_only_tab_bar() {
 
 // 已删:test_open_ambient_agent_setup_guide_action_opens_management_view_and_is_idempotent
 // agent_management_view 字段连同 agent setup guide 整片功能在 Phase 2c 已删。
+
+#[cfg(feature = "local_fs")]
+#[test]
+fn test_markdown_toggle_shortcut_switches_between_raw_and_rendered_panes() {
+    use std::time::Duration;
+    use warpui::{keymap::Keystroke, r#async::Timer};
+
+    use crate::code::editor::find::view::CodeEditorFind;
+    use crate::code::editor::view::CodeEditorView;
+    use crate::code::editor_management::CodeManager;
+    use crate::code::global_buffer_model::GlobalBufferModel;
+    use crate::notebooks::editor::view::RichTextEditorView;
+    use crate::notebooks::file::TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING;
+    use crate::terminal::local_shell::LocalShellState;
+
+    async fn layout_window(app: &mut App, window_id: WindowId) {
+        for _ in 0..3 {
+            app.update(|ctx| {
+                ctx.presenter(window_id).unwrap().borrow_mut().build_scene(
+                    vec2f(1200., 800.),
+                    1.,
+                    None,
+                    ctx,
+                );
+            });
+            Timer::after(Duration::from_millis(10)).await;
+        }
+    }
+
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        app.add_singleton_model(|_| CodeManager::default());
+        app.add_singleton_model(|_| LocalShellState::NotLoaded);
+        app.add_singleton_model(warp_files::FileModel::new);
+        app.add_singleton_model(GlobalBufferModel::new);
+        app.update(crate::code::view::init);
+        app.update(crate::notebooks::file::init);
+        let workspace = mock_workspace(&mut app);
+        let window_id = app.read(|ctx| workspace.window_id(ctx));
+        let temp_dir = tempfile::TempDir::new().expect("failed to create temp dir");
+        let markdown_path = temp_dir.path().join("README.md");
+        let markdown = (1..=200)
+            .map(|section| format!("## SECTION-{section:03}\n\n用于滚动定位的正文。\n\n"))
+            .collect::<String>();
+        std::fs::write(&markdown_path, &markdown).expect("failed to write markdown file");
+        let code_path = temp_dir.path().join("main.rs");
+        std::fs::write(&code_path, "fn main() {}\n").expect("failed to write code file");
+        let keystroke = Keystroke::parse(TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING).unwrap();
+
+        let open_in_code_editor = |app: &mut App, path: &std::path::Path| {
+            workspace.update(app, |workspace, ctx| {
+                let pane_group = workspace.active_tab_pane_group().clone();
+                workspace.handle_file_tree_event(
+                    pane_group,
+                    &crate::pane_group::Event::OpenFileWithTarget {
+                        path: path.to_path_buf(),
+                        target: FileTarget::CodeEditor(EditorLayout::SplitPane),
+                        line_col: None,
+                    },
+                    ctx,
+                );
+            });
+        };
+        let pane_view_ids = |app: &App| {
+            workspace.read(app, |workspace, ctx| {
+                let pane_group = workspace.active_tab_pane_group().as_ref(ctx);
+                (
+                    pane_group
+                        .code_panes(ctx)
+                        .map(|(_, view)| view.id())
+                        .collect_vec(),
+                    pane_group
+                        .file_notebook_views(ctx)
+                        .into_iter()
+                        .map(|view| view.id())
+                        .collect_vec(),
+                )
+            })
+        };
+
+        let press_shortcut_in_focused_child_of = |app: &mut App, pane: EntityId| {
+            let responder_chain = app.read(|ctx| {
+                let focused = ctx
+                    .focused_view_id(window_id)
+                    .expect("a view should be focused");
+                ctx.presenter(window_id)
+                    .expect("window presenter")
+                    .borrow()
+                    .ancestors(focused)
+            });
+            assert!(
+                responder_chain.contains(&pane) && responder_chain.last() != Some(&pane),
+                "focus should be on a child of the pane"
+            );
+            app.dispatch_keystroke(window_id, &responder_chain, &keystroke, false)
+                .unwrap()
+        };
+
+        let (loaded_tx, loaded_rx) = async_channel::unbounded();
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&warp_files::FileModel::handle(ctx), move |_, event, _| {
+                if matches!(event, warp_files::FileModelEvent::FileLoaded { .. }) {
+                    loaded_tx.try_send(()).unwrap();
+                }
+            });
+        });
+        open_in_code_editor(&mut app, &markdown_path);
+        loaded_rx.recv().await.unwrap();
+        layout_window(&mut app, window_id).await;
+        let (code_views, file_views) = pane_view_ids(&app);
+        assert_eq!((code_views.len(), file_views.len()), (1, 0));
+
+        let raw_editor = app.read(|ctx| {
+            ctx.views_of_type::<CodeEditorView>(window_id)
+                .unwrap()
+                .into_iter()
+                .find(|view| {
+                    ctx.presenter(window_id)
+                        .unwrap()
+                        .borrow()
+                        .ancestors(view.id())
+                        .contains(&code_views[0])
+                })
+                .unwrap()
+        });
+        raw_editor.read(&app, |view, ctx| {
+            assert_eq!(view.text(ctx).as_str(), markdown);
+        });
+        let find_bar = app.read(|ctx| {
+            ctx.views_of_type::<CodeEditorFind>(window_id)
+                .unwrap()
+                .into_iter()
+                .find(|view| {
+                    ctx.presenter(window_id)
+                        .unwrap()
+                        .borrow()
+                        .ancestors(view.id())
+                        .contains(&raw_editor.id())
+                })
+                .unwrap()
+        });
+        find_bar.update(&mut app, |find, ctx| {
+            find.set_open(true);
+            find.set_find_query(ctx, "SECTION-120");
+        });
+        let searcher = raw_editor.read(&app, |view, _| view.searcher.clone());
+        let (search_tx, search_rx) = async_channel::unbounded();
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&searcher, move |_, event, _| {
+                if matches!(event, warp_editor::search::SearchEvent::Updated) {
+                    search_tx.try_send(()).unwrap();
+                }
+            });
+        });
+        searcher.update(&mut app, |searcher, ctx| {
+            searcher.set_auto_select(true);
+            searcher.set_query("SECTION-120", ctx);
+        });
+        search_rx.recv().await.unwrap();
+        raw_editor.update(&mut app, |view, ctx| view.close_find_bar(true, ctx));
+        layout_window(&mut app, window_id).await;
+        let expected_fraction = raw_editor.read(&app, |view, ctx| view.scroll_fraction(ctx));
+        raw_editor.read(&app, |view, ctx| {
+            assert!(
+                expected_fraction > 0.4,
+                "搜索后应位于文档中段；比例={expected_fraction}，内容高度={:?}，视口高度={:?}，匹配数={}，选中匹配={:?}",
+                view.content_height(ctx),
+                view.viewport_height(ctx),
+                view.searcher.as_ref(ctx).match_count(),
+                view.searcher.as_ref(ctx).selected_match_range(),
+            );
+        });
+        // 不持有旧编辑器，确保面板替换真的执行关闭、释放和重新加载。
+        drop(raw_editor);
+        drop(find_bar);
+        drop(searcher);
+
+        assert!(press_shortcut_in_focused_child_of(&mut app, code_views[0]));
+        loaded_rx.recv().await.unwrap();
+        layout_window(&mut app, window_id).await;
+        let (code_views, file_views) = pane_view_ids(&app);
+        assert_eq!((code_views.len(), file_views.len()), (0, 1));
+
+        app.read(|ctx| {
+            let rendered = ctx
+                .views_of_type::<RichTextEditorView>(window_id)
+                .unwrap()
+                .into_iter()
+                .find(|view| {
+                    ctx.presenter(window_id)
+                        .unwrap()
+                        .borrow()
+                        .ancestors(view.id())
+                        .contains(&file_views[0])
+                })
+                .unwrap();
+            let fraction = rendered
+                .as_ref(ctx)
+                .model()
+                .as_ref(ctx)
+                .render_state()
+                .as_ref(ctx)
+                .scroll_fraction();
+            assert!(
+                (fraction - expected_fraction).abs() < 0.02,
+                "替换为预览后应保持比例 {expected_fraction}，实际为 {fraction}"
+            );
+        });
+
+        assert!(press_shortcut_in_focused_child_of(&mut app, file_views[0]));
+        layout_window(&mut app, window_id).await;
+        let (code_views, file_views) = pane_view_ids(&app);
+        assert_eq!((code_views.len(), file_views.len()), (1, 0));
+        app.read(|ctx| {
+            let raw_editor = ctx
+                .views_of_type::<CodeEditorView>(window_id)
+                .unwrap()
+                .into_iter()
+                .find(|view| {
+                    ctx.presenter(window_id)
+                        .unwrap()
+                        .borrow()
+                        .ancestors(view.id())
+                        .contains(&code_views[0])
+                })
+                .unwrap();
+            let fraction = raw_editor.as_ref(ctx).scroll_fraction(ctx);
+            assert!(
+                (fraction - expected_fraction).abs() < 0.02,
+                "切回源码后应保持比例 {expected_fraction}，实际为 {fraction}"
+            );
+            assert!(ctx.check_view_or_child_focused(window_id, &raw_editor.id()));
+        });
+
+        open_in_code_editor(&mut app, &code_path);
+        let (all_code_views, _) = pane_view_ids(&app);
+        let non_markdown_views = all_code_views
+            .into_iter()
+            .filter(|id| !code_views.contains(id))
+            .collect_vec();
+        assert_eq!(non_markdown_views.len(), 1);
+        assert!(!press_shortcut_in_focused_child_of(
+            &mut app,
+            non_markdown_views[0]
+        ));
+        let (code_views, file_views) = pane_view_ids(&app);
+        assert_eq!((code_views.len(), file_views.len()), (2, 0));
+    });
+}
+
+#[test]
+fn external_history_handoff_preserves_custom_and_ai_command_search() {
+    use crate::ai::blocklist::{InputConfig, InputType};
+    use crate::terminal::model::ansi::{Handler, PrecmdValue};
+    use crate::terminal::model::block::BlockMetadata;
+    use crate::terminal::model::session::SessionInfo;
+    use crate::terminal::shell::{Shell, ShellType};
+    use std::collections::HashSet;
+
+    let _agent_view = FeatureFlag::AgentView.override_enabled(false);
+    let _handoff = FeatureFlag::ShellWidgetHandoff.override_enabled(true);
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        let workspace = mock_workspace(&mut app);
+        // 使用独立的 Mock 终端作为活动视图，隔离默认工作区异步启动的真实 PTY。
+        let terminal = workspace.update(&mut app, |workspace, ctx| {
+            let pane_view = workspace.active_tab_pane_group().read(ctx, |group, _| {
+                group.terminal_pane_view_at_pane_index(0).unwrap()
+            });
+            let manager = crate::terminal::MockTerminalManager::create_model(
+                crate::terminal::ShellLaunchState::ShellSpawned {
+                    available_shell: None,
+                    display_name: crate::terminal::shell::ShellName::blank(),
+                    shell_type: ShellType::Zsh,
+                },
+                crate::pane_group::TerminalViewResources {
+                    tips_completed: workspace.tips_completed.clone(),
+                    model_event_sender: None,
+                },
+                None,
+                None,
+                Vector2F::new(640., 480.),
+                ctx.window_id(),
+                ctx,
+            );
+            let terminal = manager.as_ref(ctx).view();
+            let stack = pane_view.read(ctx, |pane, _| pane.pane_stack().clone());
+            stack.update(ctx, |stack, ctx| stack.push(manager, terminal.clone(), ctx));
+            terminal
+        });
+        let session_id = crate::terminal::model::session::SessionId::from(42);
+        let mut session_info = SessionInfo::new_for_test().with_id(session_id);
+        session_info.shell = Shell::new(
+            ShellType::Zsh,
+            None,
+            None,
+            HashSet::from(["fzf".to_owned()]),
+            None,
+        );
+        terminal.update(&mut app, |terminal, ctx| {
+            {
+                let mut model = terminal.model.lock();
+                model.block_list_mut().recover_post_bootstrap_precmd();
+                model
+                    .block_list_mut()
+                    .active_block_for_test()
+                    .set_session_id(session_id);
+                model.block_list_mut().precmd(PrecmdValue {
+                    session_id: Some(session_id.into()),
+                    pwd: Some("/tmp".to_owned()),
+                    ..Default::default()
+                });
+            }
+            terminal
+                .model_event_dispatcher()
+                .update(ctx, |dispatcher, _| {
+                    dispatcher.set_active_session_id(session_id)
+                });
+            terminal.sessions_model().update(ctx, |sessions, ctx| {
+                sessions.initialize_bootstrapped_session(
+                    session_info,
+                    "test".to_owned(),
+                    vec![],
+                    None,
+                    ctx,
+                );
+            });
+            terminal.input().update(ctx, |input, ctx| {
+                input.set_active_block_metadata(
+                    BlockMetadata::new(Some(session_id), Some("/tmp".to_owned())),
+                    false,
+                    ctx,
+                );
+            });
+        });
+        let mut history = History::handle(&app);
+        History::initialized_sessions(&mut history, &mut app, vec![session_id]).await;
+        // 用同一份元数据同步模型、视图和 dispatcher。Mock 不会异步生成其他会话。
+        terminal.update(&mut app, |terminal, ctx| {
+            {
+                let mut model = terminal.model.lock();
+                model
+                    .block_list_mut()
+                    .active_block_for_test()
+                    .set_session_id(session_id);
+                model.block_list_mut().precmd(PrecmdValue {
+                    session_id: Some(session_id.into()),
+                    pwd: Some("/tmp".to_owned()),
+                    ..Default::default()
+                });
+            }
+            terminal
+                .model_event_dispatcher()
+                .update(ctx, |dispatcher, ctx| {
+                    dispatcher.set_active_session_id(session_id);
+                    ctx.emit(
+                        crate::terminal::model_events::ModelEvent::BlockMetadataReceived(
+                            crate::terminal::event::BlockMetadataReceivedEvent {
+                                block_metadata: BlockMetadata::new(
+                                    Some(session_id),
+                                    Some("/tmp".to_owned()),
+                                ),
+                                block_index:
+                                    crate::terminal::model::terminal_model::BlockIndex::zero(),
+                                is_after_in_band_command: false,
+                                is_done_bootstrapping: true,
+                            },
+                        ),
+                    );
+                });
+        });
+        terminal.read(&app, |terminal, _| {
+            assert_eq!(terminal.active_block_session_id(), Some(session_id))
+        });
+        let input = terminal.read(&app, |terminal, _| terminal.input().clone());
+        for (filter, init_content, draft, input_type) in [
+            (
+                None,
+                InitContent::Custom("preset query".to_owned()),
+                "draft",
+                InputType::Shell,
+            ),
+            (
+                Some(search::QueryFilter::History),
+                InitContent::FromInputBuffer,
+                "draft",
+                InputType::Shell,
+            ),
+            (
+                None,
+                InitContent::FromInputBuffer,
+                "# explain this command",
+                InputType::Shell,
+            ),
+            (
+                None,
+                InitContent::FromInputBuffer,
+                "explain this command",
+                InputType::AI,
+            ),
+        ] {
+            input.update(&mut app, |input, ctx| {
+                input
+                    .editor()
+                    .update(ctx, |editor, ctx| editor.set_buffer_text(draft, ctx));
+                input.ai_input_model().update(ctx, |model, ctx| {
+                    model.set_input_config(
+                        InputConfig {
+                            input_type,
+                            is_locked: true,
+                        },
+                        false,
+                        ctx,
+                    );
+                });
+            });
+            workspace.update(&mut app, |workspace, ctx| {
+                workspace.current_workspace_state.is_command_search_open = false;
+                workspace.show_command_search(filter, &init_content, ctx);
+                assert!(
+                    workspace.current_workspace_state.is_command_search_open,
+                    "自定义查询、筛选和 AI 搜索必须保留命令搜索面板"
+                );
+            });
+            input.read(&app, |input, ctx| assert_eq!(input.buffer_text(ctx), draft));
+        }
+        input.update(&mut app, |input, ctx| {
+            input
+                .editor()
+                .update(ctx, |editor, ctx| editor.set_buffer_text("git status", ctx));
+            // 本测试验证入口路由，固定手动 Shell 模式并取消之前的自然语言识别任务。
+            input.set_input_mode_terminal(false, ctx);
+            assert_eq!(input.input_type(ctx), InputType::Shell);
+            assert!(input.ai_input_model().as_ref(ctx).is_input_type_locked());
+        });
+        terminal.read(&app, |terminal, ctx| {
+            assert_eq!(terminal.active_block_session_id(), Some(session_id));
+            assert!(terminal
+                .sessions_model()
+                .as_ref(ctx)
+                .get(session_id)
+                .unwrap()
+                .shell()
+                .plugins()
+                .contains("fzf"));
+            assert!(!terminal.is_long_running());
+            let model = terminal.model.lock();
+            assert!(!model.is_alt_screen_active());
+            assert!(model.block_list().is_bootstrapping_precmd_done());
+            assert_eq!(
+                model.block_list().active_block().session_id(),
+                Some(session_id)
+            );
+            assert!(History::as_ref(ctx).is_appendable(&session_id));
+        });
+        workspace.update(&mut app, |workspace, ctx| {
+            workspace.current_workspace_state.is_command_search_open = false;
+            workspace.show_command_search(None, &InitContent::FromInputBuffer, ctx);
+            assert!(
+                !workspace.current_workspace_state.is_command_search_open,
+                "默认 Shell 历史入口应交给已配置的 fzf"
+            );
+        });
+    });
+}

@@ -54,6 +54,9 @@ pub(super) enum DProtoHook {
     InputBuffer {
         value: InputBufferValue,
     },
+    ExternalShellWidgetSelection {
+        value: ExternalShellWidgetSelectionValue,
+    },
     Clear {
         value: ClearValue,
     },
@@ -95,6 +98,7 @@ impl DProtoHook {
             DProtoHook::SSH { .. } => "SSH",
             DProtoHook::InitShell { .. } => "InitShell",
             DProtoHook::InputBuffer { .. } => "InputBuffer",
+            DProtoHook::ExternalShellWidgetSelection { .. } => "ExternalShellWidgetSelection",
             DProtoHook::Clear { .. } => "Clear",
             DProtoHook::InitSubshell { .. } => "InitSubshell",
             DProtoHook::SourcedRcFileForWarp { .. } => "SourcedRcFileForWarp",
@@ -135,6 +139,9 @@ impl DProtoHook {
                 value: Default::default(),
             }),
             "InputBuffer" => Some(DProtoHook::InputBuffer {
+                value: Default::default(),
+            }),
+            "ExternalShellWidgetSelection" => Some(DProtoHook::ExternalShellWidgetSelection {
                 value: Default::default(),
             }),
             "Clear" => Some(DProtoHook::Clear {
@@ -333,6 +340,11 @@ impl DProtoHook {
                 _ => {
                     log::warn!("Tried to add unknown field {key} to InputBuffer hook");
                 }
+            },
+            DProtoHook::ExternalShellWidgetSelection { value } => match key.as_ref() {
+                "buffer" => value.buffer = v,
+                "session_id" => value.session_id = v.parse().ok(),
+                _ => log::warn!("未知的 Shell 搜索回传字段: {key}"),
             },
             DProtoHook::ExitShell { value } => match key.as_ref() {
                 "session_id" => {
@@ -664,6 +676,13 @@ pub struct SourcedRcFileForWarpValue {
 #[derive(Debug, Default, PartialEq, Eq, Clone, Deserialize, Serialize)]
 pub struct InputBufferValue {
     pub buffer: String,
+}
+
+/// Shell 外部搜索器回传的结果；按会话匹配，避免覆盖另一终端的输入。
+#[derive(Debug, Default, PartialEq, Eq, Clone, Deserialize, Serialize)]
+pub struct ExternalShellWidgetSelectionValue {
+    pub buffer: String,
+    pub session_id: Option<u64>,
 }
 
 /// Received from the pty when the terminal screen should be cleared (e.g. via

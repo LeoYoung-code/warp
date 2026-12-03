@@ -153,6 +153,9 @@ pub fn serialize_result(result: &api::message::ToolCallResult) -> String {
 /// 新增 BYOP tool 时,**这里的 enum match 必须同步加 variant**,否则该 tool 的
 /// 当前轮 ActionResult 会 fallback 到 Display,丢失结构化字段。
 pub fn serialize_action_result(action: &AIAgentActionResult) -> Option<String> {
+    if let crate::ai::agent::AIAgentActionResultType::ReadFiles(result) = &action.result {
+        return Some(files::serialize_client_result(result).to_string());
+    }
     let msg_side = action_result_to_msg_result(action)?;
     for t in REGISTRY {
         if let Some(json) = (t.result_to_json)(&msg_side) {
