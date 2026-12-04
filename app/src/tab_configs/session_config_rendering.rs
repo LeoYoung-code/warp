@@ -231,7 +231,7 @@ where
     let on_accent_bg = bg.is_some();
 
     let label = Text::new_inline(
-        "Select directory".to_string(),
+        crate::t!("app-ui-select-directory").to_string(),
         appearance.ui_font_family(),
         12.,
     )
@@ -363,7 +363,8 @@ where
             if state.is_hovered() {
                 let tooltip = Container::new(
                     Text::new_inline(
-                        "Select a git repository to enable worktree support".to_string(),
+                        crate::t!("app-ui-select-a-git-repository-to-enable-worktree-support")
+                            .to_string(),
                         font_family,
                         12.,
                     )
@@ -407,7 +408,7 @@ where
         blended_colors::text_sub(theme, theme.background())
     };
     let label = Text::new(
-        "Automatically create a worktree when opening a new tab",
+        crate::t!("app-ui-automatically-create-a-worktree-when-opening-a-new-tab"),
         appearance.ui_font_family(),
         12.,
     )
@@ -494,8 +495,7 @@ where
             if state.is_hovered() {
                 let tooltip = Container::new(
                     Text::new_inline(
-                        "You must select that you want to automatically create a \
-                         worktree in order to select this"
+                        crate::t!("app-ui-you-must-select-that-you-want-to-automatically-create-a-worktree-in-order-to")
                             .to_string(),
                         font_family,
                         12.,
@@ -541,7 +541,7 @@ where
     };
 
     let label = Text::new(
-        "Auto-generate worktree branch name",
+        crate::t!("app-ui-auto-generate-worktree-branch-name"),
         appearance.ui_font_family(),
         12.,
     )

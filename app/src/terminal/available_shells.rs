@@ -114,7 +114,7 @@ impl AvailableShell {
 
     pub fn short_name(&self) -> Cow<'_, str> {
         match self.state.as_ref() {
-            Config::SystemDefault => Cow::from("Default"),
+            Config::SystemDefault => Cow::Owned(crate::t!("common-default")),
             Config::KnownLocal(LocalConfig { command, .. })
             | Config::MSYS2(LocalConfig { command, .. }) => match command.as_str() {
                 "bash" => Cow::from("Bash"),
@@ -125,25 +125,32 @@ impl AvailableShell {
                 _ => Cow::from(command),
             },
             Config::Wsl { distro } => Cow::from(distro),
-            Config::Custom(_) => Cow::from("Custom"),
-            Config::DockerSandbox { .. } => Cow::from("Docker Sandbox"),
+            Config::Custom(_) => Cow::Owned(crate::t!("settings-network-mode-custom")),
+            Config::DockerSandbox { .. } => {
+                Cow::Owned(crate::t!("terminal-ui-shell-docker-sandbox"))
+            }
         }
     }
 
     pub fn details(&self) -> Cow<'_, str> {
         match self.state.as_ref() {
-            Config::SystemDefault => Cow::from("System default shell"),
+            Config::SystemDefault => Cow::Owned(crate::t!("terminal-ui-shell-system-default")),
             Config::KnownLocal(LocalConfig {
                 executable_path, ..
             })
             | Config::MSYS2(LocalConfig {
                 executable_path, ..
             }) => Cow::from(format!("{}", executable_path.display())),
-            Config::Wsl { .. } => Cow::from("Windows Subsystem for Linux"),
+            Config::Wsl { .. } => Cow::Owned(crate::t!("terminal-ui-shell-wsl")),
             Config::Custom(LocalConfig {
                 executable_path, ..
-            }) => Cow::from(format!("Custom: {}", executable_path.display())),
-            Config::DockerSandbox { .. } => Cow::from("Docker Sandbox"),
+            }) => Cow::from(crate::t!(
+                "terminal-ui-shell-custom-path",
+                path = executable_path.display().to_string()
+            )),
+            Config::DockerSandbox { .. } => {
+                Cow::Owned(crate::t!("terminal-ui-shell-docker-sandbox"))
+            }
         }
     }
 
@@ -177,16 +184,19 @@ impl AvailableShell {
     /// the executable.
     fn long_name(&self) -> String {
         match &self.state.as_ref() {
-            Config::SystemDefault => "Default".to_string(),
+            Config::SystemDefault => crate::t!("common-default"),
             Config::KnownLocal(LocalConfig {
                 executable_path, ..
             }) => format!("{} ({})", self.short_name(), executable_path.display()),
             Config::Wsl { distro } => distro.to_string(),
-            Config::Custom(LocalConfig { command, .. }) => format!("Custom ({command})"),
+            Config::Custom(LocalConfig { command, .. }) => crate::t!(
+                "terminal-ui-shell-custom-command",
+                command = command.as_str()
+            ),
             Config::MSYS2(LocalConfig {
                 executable_path, ..
             }) => format!("{} ({})", self.short_name(), executable_path.display()),
-            Config::DockerSandbox { .. } => "Docker Sandbox".to_string(),
+            Config::DockerSandbox { .. } => crate::t!("terminal-ui-shell-docker-sandbox"),
         }
     }
 

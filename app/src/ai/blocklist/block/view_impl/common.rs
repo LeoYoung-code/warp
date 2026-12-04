@@ -123,40 +123,10 @@ use warpui::elements::{Highlight, HighlightedRange};
 
 pub const STATUS_ICON_SIZE_DELTA: f32 = 4.;
 pub const STATUS_FOOTER_VERTICAL_PADDING: f32 = 4.;
-pub const WAITING_FOR_USER_INPUT_MESSAGE: &str = "Agent waiting for instructions...";
 const IMAGE_SOURCE_LINK_LINE_INDEX: usize = 1;
-
-const ERROR_APOLOGY_TEXT: &str = "I'm sorry, I couldn't complete that request.";
-const INTERNAL_WARP_ERROR: &str = "Internal Zap error.";
-
-pub const LOAD_OUTPUT_MESSAGE: &str = "Warping...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_ADJUSTING: &str = "Adjusting tasks...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_PASSIVE_CODE_GEN: &str = "Generating fix...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_CREATING_DIFF: &str = "Creating diff...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_PREPARING_QUESTION: &str = "Preparing question...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_GENERATING_PLAN: &str = "Generating plan...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_UPDATING_PLAN: &str = "Updating plan...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_SUMMARIZING_CONVERSATION: &str = "Summarizing conversation...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_SUMMARIZING_TOOL_CALL_RESULT: &str =
-    "Summarizing command output...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_READING_FILES: &str = "Reading files...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_GREP: &str = "Grepping...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_FILE_GLOB: &str = "Finding files...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_RUNNING_COMMAND: &str = "Executing command...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_WRITING_TO_COMMAND: &str = "Writing command input...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_WAITING_FOR_COMMAND_COMPLETION: &str =
-    "Waiting for command to exit...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_WEB_SEARCH: &str = "Searching the web...";
-pub const LOAD_OUTPUT_MESSAGE_FOR_FETCHING_REVIEW_COMMENTS: &str = "Fetching PR comments...";
 
 #[cfg(feature = "local_fs")]
 pub(crate) type ResolvedBlocklistImageSources = HashMap<String, Option<AssetSource>>;
-
-pub const BLOCKED_ACTION_MESSAGE_FOR_WRITE_TO_LONG_RUNNING_SHELL_COMMAND: &str =
-    "Can I write the following to this running command?";
-pub const BLOCKED_ACTION_MESSAGE_FOR_READING_FILES: &str = "Grant access to the following files?";
-pub const BLOCKED_ACTION_MESSAGE_FOR_GREP_OR_FILE_GLOB: &str =
-    "OK if I search the files in this directory?";
 
 const BLOCKLIST_VISUAL_SECTION_HEIGHT_LINE_MULTIPLIER: f32 = 10.0;
 const INLINE_IMAGE_HEIGHT: f32 = 164.;
@@ -172,6 +142,8 @@ const VISUAL_CARD_HEADER_HORIZONTAL_PADDING: f32 = 16.;
 const MERMAID_CANVAS_PADDING: f32 = 32.;
 
 pub struct WarpingProps<'a, V> {
+    /// 分屏中的 AI 输入复用原操作与快捷键，只切换按钮文案。
+    pub is_docked_cli_input: bool,
     pub model: &'a dyn AIBlockModel<View = V>,
     pub shimmering_text_handle: &'a ShimmeringTextStateHandle,
     pub summarization_start_time: Option<instant::Instant>,
@@ -296,10 +268,10 @@ pub fn render_warping_indicator<V: View>(
         // Choose the appropriate message based on summarization type
         let base_message = match summarization_type {
             SummarizationType::ConversationSummary => {
-                LOAD_OUTPUT_MESSAGE_FOR_SUMMARIZING_CONVERSATION
+                crate::t!("ai-status-summarizing-conversation")
             }
             SummarizationType::ToolCallResultSummary => {
-                LOAD_OUTPUT_MESSAGE_FOR_SUMMARIZING_TOOL_CALL_RESULT
+                crate::t!("ai-status-summarizing-command-output")
             }
         };
 
@@ -320,45 +292,45 @@ pub fn render_warping_indicator<V: View>(
             base_message.to_string()
         }
     } else if props.model.contains_update_document_action(app) {
-        LOAD_OUTPUT_MESSAGE_FOR_UPDATING_PLAN.to_string()
+        crate::t!("ai-status-updating-plan")
     } else if props.model.contains_create_document_action(app) {
-        LOAD_OUTPUT_MESSAGE_FOR_GENERATING_PLAN.to_string()
+        crate::t!("ai-status-generating-plan")
     } else if props.model.request_type(app).is_passive_code_diff() {
-        LOAD_OUTPUT_MESSAGE_FOR_PASSIVE_CODE_GEN.to_string()
+        crate::t!("ai-status-generating-fix")
     } else if is_last_message_requesting_file_edits {
-        LOAD_OUTPUT_MESSAGE_FOR_CREATING_DIFF.to_string()
+        crate::t!("ai-status-creating-diff")
     } else if is_last_message_asking_user_question {
-        LOAD_OUTPUT_MESSAGE_FOR_PREPARING_QUESTION.to_string()
+        crate::t!("ai-status-preparing-question")
     } else if is_searching_web {
-        LOAD_OUTPUT_MESSAGE_FOR_WEB_SEARCH.to_string()
+        crate::t!("ai-status-searching-web")
     } else if is_fetching_review_comments {
-        LOAD_OUTPUT_MESSAGE_FOR_FETCHING_REVIEW_COMMENTS.to_string()
+        crate::t!("ai-status-fetching-review-comments")
     } else if is_interrupt_query_for_same_conversation
         && output_to_render
             .as_ref()
             .is_none_or(|output| output.get().messages.is_empty())
     {
         // Only "Adjusting..." if nothing from the current exchange has streamed yet.
-        LOAD_OUTPUT_MESSAGE_FOR_ADJUSTING.to_string()
+        crate::t!("ai-status-adjusting-tasks")
     } else {
         match props
             .action_model
             .get_async_running_action(app)
             .map(|action| &action.action)
         {
-            Some(AIAgentActionType::Grep { .. }) => LOAD_OUTPUT_MESSAGE_FOR_GREP.to_owned(),
+            Some(AIAgentActionType::Grep { .. }) => crate::t!("ai-status-searching-content"),
             Some(AIAgentActionType::CallMCPTool { name, .. }) => {
-                format!("Calling \"{name}\" MCP tool...")
+                crate::t!("ai-status-calling-mcp-tool", name = name)
             }
             Some(AIAgentActionType::ReadMCPResource { name, .. }) => {
-                format!("Reading \"{name}\" MCP resource...")
+                crate::t!("ai-status-reading-mcp-resource", name = name)
             }
             Some(AIAgentActionType::FileGlob { .. })
             | Some(AIAgentActionType::FileGlobV2 { .. }) => {
-                LOAD_OUTPUT_MESSAGE_FOR_FILE_GLOB.to_owned()
+                crate::t!("ai-status-finding-files")
             }
             Some(AIAgentActionType::WriteToLongRunningShellCommand { .. }) => {
-                LOAD_OUTPUT_MESSAGE_FOR_WRITING_TO_COMMAND.to_owned()
+                crate::t!("ai-status-writing-command-input")
             }
             action => {
                 let active_block = props.terminal_model.block_list().active_block();
@@ -368,7 +340,7 @@ pub fn render_warping_indicator<V: View>(
                 {
                     if action.is_none() {
                         should_render_waiting_icon = true;
-                        WAITING_FOR_USER_INPUT_MESSAGE.to_owned()
+                        crate::t!("ai-status-waiting-for-instructions")
                     } else {
                         // Choose the base message depending on whether the agent is waiting
                         // for the command to exit or polling at a fixed interval.
@@ -376,8 +348,8 @@ pub fn render_warping_indicator<V: View>(
                             Some(AIAgentActionType::ReadShellCommandOutput {
                                 delay: Some(ShellCommandDelay::OnCompletion),
                                 ..
-                            }) => LOAD_OUTPUT_MESSAGE_FOR_WAITING_FOR_COMMAND_COMPLETION,
-                            _ => LOAD_OUTPUT_MESSAGE_FOR_RUNNING_COMMAND,
+                            }) => crate::t!("ai-status-waiting-for-command"),
+                            _ => crate::t!("ai-status-running-command"),
                         };
                         // Compute "Next check in {time}" for fixed-interval polls. Only
                         // `ReadShellCommandOutput { delay: Duration(_) }` has a meaningful
@@ -399,12 +371,11 @@ pub fn render_warping_indicator<V: View>(
                         };
                         if let Some(remaining) = next_check_remaining {
                             let secs = remaining.as_secs();
-                            let formatted = if secs < 60 {
-                                format!("{secs}s")
+                            let suffix = if secs < 60 {
+                                crate::t!("ai-status-next-check-seconds", count = secs)
                             } else {
-                                format!("{}m", secs / 60)
+                                crate::t!("ai-status-next-check-minutes", count = secs / 60)
                             };
-                            let suffix = format!(" · Next check in {formatted}");
 
                             // Keep the base message constant so the shimmering animation
                             // isn't interrupted every time the countdown ticks. The
@@ -440,8 +411,8 @@ pub fn render_warping_indicator<V: View>(
     if let Some(take_over_button_props) = props.take_over_lrc_control_button {
         has_buttons = true;
         buttons_row.add_child(render_switch_control_to_user_button(
-            "Take over",
-            "Take over control of the command",
+            crate::t!("ai-control-take-over"),
+            crate::t!("ai-control-take-over-tooltip"),
             take_over_button_props,
             appearance,
         ));
@@ -452,6 +423,7 @@ pub fn render_warping_indicator<V: View>(
         buttons_row.add_child(render_auto_approve_button(
             autoexecute_button_props,
             appearance,
+            props.is_docked_cli_input,
         ));
     }
 
@@ -466,7 +438,11 @@ pub fn render_warping_indicator<V: View>(
     if let Some(stop_button_props) = props.stop_button {
         has_buttons = true;
         buttons_row = buttons_row
-            .with_child(render_stop_button(stop_button_props, appearance))
+            .with_child(render_stop_button(
+                stop_button_props,
+                appearance,
+                props.is_docked_cli_input,
+            ))
             .with_spacing(4.);
     }
 
@@ -668,9 +644,9 @@ pub fn render_warping_indicator_base(
 pub fn format_elapsed_seconds(elapsed: std::time::Duration) -> String {
     let total_seconds = elapsed.as_secs();
     if total_seconds == 1 {
-        "1 second".to_string()
+        crate::t!("ai-status-elapsed-second")
     } else {
-        format!("{total_seconds} seconds")
+        crate::t!("ai-status-elapsed-seconds", count = total_seconds)
     }
 }
 
@@ -751,9 +727,9 @@ fn render_hide_responses_button(
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     let button_text = if should_hide_responses {
-        "Show responses"
+        crate::t!("ai-control-show-responses")
     } else {
-        "Hide responses"
+        crate::t!("ai-control-hide-responses")
     };
     let text = Container::new(
         Text::new(
@@ -767,9 +743,9 @@ fn render_hide_responses_button(
     .finish();
 
     let tooltip_text = if should_hide_responses {
-        "Show agent responses"
+        crate::t!("ai-control-show-responses-tooltip")
     } else {
-        "Hide agent responses"
+        crate::t!("ai-control-hide-responses-tooltip")
     };
 
     render_warping_indicator_button(
@@ -786,15 +762,15 @@ fn render_hide_responses_button(
 }
 
 pub fn render_switch_control_to_user_button(
-    text: &'static str,
-    tooltip: &'static str,
+    text: impl Into<String>,
+    tooltip: impl Into<String>,
     props: ButtonProps,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     let text = Container::new(
         Text::new(
-            text,
+            text.into(),
             appearance.ui_font_family(),
             get_keybinding_font_size(appearance),
         )
@@ -808,7 +784,7 @@ pub fn render_switch_control_to_user_button(
         appearance,
         text,
         props.keystroke,
-        tooltip.to_string(),
+        tooltip.into(),
         props.is_active,
         |ctx| {
             ctx.dispatch_typed_action(TerminalAction::SetInputModeTerminal);
@@ -816,7 +792,11 @@ pub fn render_switch_control_to_user_button(
     )
 }
 
-fn render_stop_button(props: ButtonProps, appearance: &Appearance) -> Box<dyn Element> {
+fn render_stop_button(
+    props: ButtonProps,
+    appearance: &Appearance,
+    is_docked_cli_input: bool,
+) -> Box<dyn Element> {
     let icon_size = get_icon_size(appearance);
     let stop_icon = Container::new(
         ConstrainedBox::new(red_stop_icon(appearance).finish())
@@ -825,13 +805,31 @@ fn render_stop_button(props: ButtonProps, appearance: &Appearance) -> Box<dyn El
             .finish(),
     )
     .finish();
+    let content = if is_docked_cli_input {
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(4.)
+            .with_child(stop_icon)
+            .with_child(
+                Text::new(
+                    crate::t!("ai-control-stop"),
+                    appearance.ui_font_family(),
+                    get_keybinding_font_size(appearance),
+                )
+                .with_color(appearance.theme().foreground().into())
+                .finish(),
+            )
+            .finish()
+    } else {
+        stop_icon
+    };
 
     render_warping_indicator_button(
         props.button_handle.clone(),
         appearance,
-        stop_icon,
+        content,
         props.keystroke,
-        "Stop agent task".to_string(),
+        crate::t!("ai-control-stop-tooltip").to_string(),
         props.is_active,
         |ctx: &mut EventContext<'_>| {
             ctx.dispatch_typed_action(BlocklistAIStatusBarAction::Stop);
@@ -858,9 +856,9 @@ fn render_queue_next_prompt_button(
     .finish();
 
     let tooltip_text = if props.is_active {
-        "Auto-queue is on: your next prompt will be queued"
+        crate::t!("ai-control-auto-queue-enabled")
     } else {
-        "Auto-queue next prompt while agent is responding"
+        crate::t!("ai-control-auto-queue-tooltip")
     };
 
     render_warping_indicator_button(
@@ -876,7 +874,11 @@ fn render_queue_next_prompt_button(
     )
 }
 
-fn render_auto_approve_button(props: ButtonProps, appearance: &Appearance) -> Box<dyn Element> {
+fn render_auto_approve_button(
+    props: ButtonProps,
+    appearance: &Appearance,
+    is_docked_cli_input: bool,
+) -> Box<dyn Element> {
     let icon = if props.is_active {
         Icon::FastForwardFilled
     } else {
@@ -893,17 +895,35 @@ fn render_auto_approve_button(props: ButtonProps, appearance: &Appearance) -> Bo
         .finish(),
     )
     .finish();
+    let content = if is_docked_cli_input {
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(4.)
+            .with_child(icon)
+            .with_child(
+                Text::new(
+                    crate::t!("ai-control-auto-approve"),
+                    appearance.ui_font_family(),
+                    get_keybinding_font_size(appearance),
+                )
+                .with_color(appearance.theme().foreground().into())
+                .finish(),
+            )
+            .finish()
+    } else {
+        icon
+    };
 
     let tooltip_text = if props.is_active {
-        "Turn off auto-approve all agent actions"
+        crate::t!("ai-control-disable-auto-approve")
     } else {
-        "Auto-approve all agent actions for this task"
+        crate::t!("ai-control-auto-approve-tooltip")
     };
 
     render_warping_indicator_button(
         props.button_handle.clone(),
         appearance,
-        icon,
+        content,
         props.keystroke,
         tooltip_text.to_string(),
         props.is_active,
@@ -2097,7 +2117,7 @@ fn render_mermaid_diagram_section<A: Action>(
         .finish();
 
     render_visual_card(
-        "Mermaid diagram".to_string(),
+        crate::t!("ai-mermaid-diagram"),
         Icon::Dataflow,
         Container::new(mermaid_canvas)
             .with_background(theme.background())
@@ -2961,17 +2981,19 @@ pub struct FailedOutputProps<'a> {
 pub fn render_failed_output(props: FailedOutputProps, app: &AppContext) -> Box<dyn Element> {
     let appearance = Appearance::as_ref(app);
 
+    let error_apology = crate::t!("ai-error-could-not-complete");
+    let internal_error = crate::t!("ai-error-internal");
     let error_text = match props.error {
         RenderableAIError::QuotaLimit => {
             // Zap(Phase 3c A1):删除 QuotaLimit 中依赖 `AIRequestUsageModel`
             // 渲染刷新时间的逻辑。本地化后云端额度不适用，仅保留通用错误文案。
-            format!("{ERROR_APOLOGY_TEXT}\n\n{INTERNAL_WARP_ERROR}")
+            format!("{error_apology}\n\n{internal_error}")
         }
         RenderableAIError::ServerOverloaded => {
-            "Zap is currently overloaded. Please try again later.".to_string()
+            crate::t!("ai-error-server-overloaded")
         }
         RenderableAIError::InternalWarpError => {
-            format!("{ERROR_APOLOGY_TEXT}\n\n{INTERNAL_WARP_ERROR}")
+            format!("{error_apology}\n\n{internal_error}")
         }
         RenderableAIError::Other {
             error_message,
@@ -2993,7 +3015,7 @@ pub fn render_failed_output(props: FailedOutputProps, app: &AppContext) -> Box<d
                     )
                 }
             } else {
-                format!("{ERROR_APOLOGY_TEXT}\n\n{error_message}")
+                format!("{error_apology}\n\n{error_message}")
             }
         }
         RenderableAIError::InvalidApiKey {
@@ -3020,10 +3042,7 @@ pub fn render_failed_output(props: FailedOutputProps, app: &AppContext) -> Box<d
                 return ChildView::new(view).finish();
             }
             // Fallback for contexts that don't have the stateful view (e.g. CLI subagent)
-            format!(
-                "{ERROR_APOLOGY_TEXT}\n\nAWS credentials expired or missing for {model_name}. \
-                 Please refresh your AWS credentials."
-            )
+            crate::t!("ai-error-aws-credentials", model = model_name)
         }
     };
 
@@ -3090,7 +3109,7 @@ fn render_invalid_api_key_error(
     .finish();
 
     let alert_text = Text::new(
-        "Provided API key is not valid",
+        crate::t!("ai-error-api-key-invalid"),
         appearance.ui_font_family(),
         14.,
     )
@@ -3099,9 +3118,10 @@ fn render_invalid_api_key_error(
     .finish();
 
     let detail_text = Text::new(
-        format!(
-            "Failed to authenticate with {provider} when using {model_name}. \
-                     Double-check that your API key is correct."
+        crate::t!(
+            "ai-error-api-key-authentication",
+            provider = provider,
+            model = model_name
         ),
         appearance.ui_font_family(),
         14.,
@@ -3136,7 +3156,7 @@ fn render_invalid_api_key_error(
         .build()
         .on_click(move |ctx, _, _| {
             ctx.dispatch_typed_action(WorkspaceAction::ShowSettingsPageWithSearch {
-                search_query: "api keys".to_string(),
+                search_query: crate::t!("ai-settings-api-keys-search-query"),
                 section: Some(SettingsSection::WarpAgent),
             });
         })
@@ -3280,7 +3300,7 @@ pub(crate) fn render_debug_footer<V: View>(
 
     // render the conversation's debug id so screenshots automatically show the debug id
     let debug_text = Text::new(
-        format!("Debug information: {debug_info}"),
+        crate::t!("ai-debug-information", id = debug_info.clone()),
         appearance.ui_font_family(),
         appearance.monospace_font_size(),
     )
@@ -3324,7 +3344,7 @@ pub(crate) fn render_debug_footer<V: View>(
     })
     .finish();
     let copy_button_with_tooltip = appearance.ui_builder().tool_tip_on_element(
-        "Copy debug ID".to_string(),
+        crate::t!("ai-debug-copy-id"),
         props.debug_copy_button_handle,
         copy_button,
         warpui::elements::ParentAnchor::TopRight,
@@ -3459,7 +3479,7 @@ pub(super) fn query_prefix_highlight_len(
 
 /// 决定当前 block 的用户提问气泡是否应该渲染出来。
 ///
-/// 当 "Hide responses" 开启时，这里也要一起隐藏提问本身，避免界面只藏输出
+/// 当“隐藏回复”开启时，这里也要一起隐藏提问本身，避免界面只藏输出
 /// 不藏输入，造成用户看到残留的发送内容。
 pub(super) fn should_render_query_and_header(
     query_and_index_is_some: bool,

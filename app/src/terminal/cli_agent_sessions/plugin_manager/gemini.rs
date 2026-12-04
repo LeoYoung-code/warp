@@ -99,19 +99,19 @@ impl CliAgentPluginManager for GeminiPluginManager {
         if still_outdated {
             log.push_str("Post-update version check: plugin is still outdated\n");
             return Err(PluginInstallError {
-                message: "Plugin update did not take effect".to_owned(),
+                message: crate::t!("terminal-ui-plugin-update-not-effective").to_owned(),
                 log,
             });
         }
         Ok(())
     }
 
-    fn install_success_message(&self) -> &'static str {
-        "Zap plugin installed. Please restart Gemini CLI to activate."
+    fn install_success_message(&self) -> String {
+        crate::t!("terminal-ui-plugin-installed-restart-gemini")
     }
 
-    fn update_success_message(&self) -> &'static str {
-        "Zap plugin updated. Please restart Gemini CLI to activate."
+    fn update_success_message(&self) -> String {
+        crate::t!("terminal-ui-plugin-updated-restart-gemini")
     }
 
     fn install_instructions(&self) -> &'static PluginInstructions {
@@ -177,7 +177,7 @@ fn gemini_extensions_dir() -> io::Result<PathBuf> {
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
-                "could not determine home directory",
+                crate::t!("terminal-ui-home-directory-unavailable"),
             )
         })
 }

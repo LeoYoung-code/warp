@@ -139,14 +139,14 @@ impl NotificationsModel {
                     );
                 }
                 CLIAgentSessionStatus::Success => {
-                    let title = session_context
-                        .display_title()
-                        .unwrap_or_else(|| format!("{} completed", agent.display_name()));
+                    let title = session_context.display_title().unwrap_or_else(|| {
+                        crate::t!("app-ui-agent-completed", agent = agent.display_name())
+                    });
                     let message = match agent {
-                        CLIAgent::Codex => "Notification from Codex",
-                        CLIAgent::DeepSeek => "Notification from DeepSeek",
-                        CLIAgent::Antigravity => "Notification from Antigravity",
-                        _ => "Task completed.",
+                        CLIAgent::Codex => crate::t!("app-ui-notification-from-codex"),
+                        CLIAgent::DeepSeek => crate::t!("app-ui-notification-from-deepseek"),
+                        CLIAgent::Antigravity => crate::t!("app-ui-notification-from-antigravity"),
+                        _ => crate::t!("app-ui-task-completed"),
                     };
                     self.add_notification(
                         title,
@@ -160,14 +160,14 @@ impl NotificationsModel {
                     );
                 }
                 CLIAgentSessionStatus::Blocked { message } => {
-                    let title = session_context
-                        .display_title()
-                        .unwrap_or_else(|| format!("{} needs attention", agent.display_name()));
+                    let title = session_context.display_title().unwrap_or_else(|| {
+                        crate::t!("app-ui-agent-needs-attention", agent = agent.display_name())
+                    });
                     self.add_notification(
                         title,
                         message
                             .clone()
-                            .unwrap_or_else(|| "Waiting for input.".to_owned()),
+                            .unwrap_or_else(|| crate::t!("app-ui-waiting-for-input").to_owned()),
                         NotificationCategory::Request,
                         NotificationSourceAgent::CLI(*agent),
                         NotificationOrigin::CLISession(*terminal_view_id),
@@ -285,7 +285,7 @@ impl NotificationsModel {
                 let artifacts = self.flush_pending_artifacts(conversation_id);
                 self.add_notification(
                     title,
-                    "Task completed.".to_owned(),
+                    crate::t!("app-ui-task-completed").to_owned(),
                     NotificationCategory::Complete,
                     NotificationSourceAgent::Oz,
                     origin,
@@ -298,7 +298,7 @@ impl NotificationsModel {
                 let artifacts = self.flush_pending_artifacts(conversation_id);
                 self.add_notification(
                     title,
-                    "Task was cancelled.".to_owned(),
+                    crate::t!("app-ui-task-was-cancelled").to_owned(),
                     NotificationCategory::Complete,
                     NotificationSourceAgent::Oz,
                     origin,
@@ -323,7 +323,7 @@ impl NotificationsModel {
                 let artifacts = self.flush_pending_artifacts(conversation_id);
                 self.add_notification(
                     title,
-                    "Something went wrong.".to_owned(),
+                    crate::t!("app-ui-something-went-wrong").to_owned(),
                     NotificationCategory::Error,
                     NotificationSourceAgent::Oz,
                     origin,

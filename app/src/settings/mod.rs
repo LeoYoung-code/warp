@@ -224,10 +224,10 @@ pub enum CtrlTabBehavior {
 }
 
 impl CtrlTabBehavior {
-    pub fn as_dropdown_label(&self) -> &str {
+    pub fn as_dropdown_label(&self) -> String {
         match self {
-            Self::ActivatePrevNextTab => "Activate previous/next tab",
-            Self::CycleMostRecentSession => "Cycle most recent session",
+            Self::ActivatePrevNextTab => crate::t!("app-ui-activate-previous-next-tab"),
+            Self::CycleMostRecentSession => crate::t!("app-ui-cycle-most-recent-session"),
         }
     }
 }
@@ -273,11 +273,11 @@ pub enum GlobalHotkeyMode {
 }
 
 impl GlobalHotkeyMode {
-    pub fn as_dropdown_label(&self) -> &str {
+    pub fn as_dropdown_label(&self) -> String {
         match self {
-            Self::Disabled => "Disabled",
-            Self::QuakeMode => "Dedicated hotkey window",
-            Self::ActivationHotkey => "Show/hide all windows",
+            Self::Disabled => crate::t!("common-disabled"),
+            Self::QuakeMode => crate::t!("app-ui-dedicated-hotkey-window"),
+            Self::ActivationHotkey => crate::t!("app-ui-show-hide-all-windows"),
         }
     }
 }

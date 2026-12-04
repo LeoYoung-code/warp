@@ -175,9 +175,9 @@ impl MessageProvider<TerminalMessageArgs<'_>> for ErroredBlockMessageProducer {
         let keystroke = keybinding_name_to_keystroke(SELECT_PREVIOUS_BLOCK_ACTION_NAME, args.app)?;
         Some(Message::new(vec![
             MessageItem::keystroke(keystroke),
-            MessageItem::text(format!(
-                " attach `{}` output as agent context",
-                truncated_command_for_block(&block.command_to_string())
+            MessageItem::text(crate::t!(
+                "terminal-ui-attach-command-output",
+                command = truncated_command_for_block(&block.command_to_string())
             )),
         ]))
     }
@@ -441,15 +441,20 @@ impl MessageTransformer<TerminalMessageArgs<'_>> for AttachedBlocksMessageTransf
         };
 
         if context_block_ids.len() == 1 {
-            message.append_text(format!(" with `{}` attached", block_command).as_str());
+            message.append_text(
+                crate::t!("terminal-ui-with-command-attached", command = block_command).as_str(),
+            );
         } else {
             let text = if context_block_ids.len() == 2 {
-                format!(" with `{}` and 1 other command attached", block_command)
+                crate::t!(
+                    "terminal-ui-with-two-commands-attached",
+                    command = block_command
+                )
             } else {
-                format!(
-                    " with `{}` and {} other commands attached",
-                    block_command,
-                    context_block_ids.len().saturating_sub(1)
+                crate::t!(
+                    "terminal-ui-with-commands-attached",
+                    command = block_command,
+                    count = context_block_ids.len().saturating_sub(1) as i64
                 )
             };
             message.append_text(text.as_str());
@@ -467,7 +472,7 @@ impl MessageTransformer<TerminalMessageArgs<'_>> for AttachedTextSelectionMessag
         {
             return false;
         }
-        message.append_text(" with text selection attached");
+        message.append_text(&crate::t!("terminal-ui-with-selected-text-attached"));
         true
     }
 }

@@ -64,7 +64,7 @@ impl TerminalView {
             ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                 toast_stack.add_ephemeral_toast(
                     DismissibleToast::error(
-                        "Cannot start a new conversation while agent is monitoring a command."
+                        crate::t!("command-palette-toast-cannot-start-new-conversation")
                             .to_string(),
                     ),
                     window_id,
@@ -120,7 +120,7 @@ impl TerminalView {
             ctx.spawn(future, move |me, conversation, ctx| {
                 let Some(conversation) = conversation else {
                     me.show_error_toast(
-                        format!("Failed to load conversation with id: {conversation_id}"),
+                        crate::t!("terminal-ui-load-conversation-failed", id = conversation_id.to_string()),
                         ctx,
                     );
                     return;

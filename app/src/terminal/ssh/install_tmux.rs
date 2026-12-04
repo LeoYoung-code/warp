@@ -256,11 +256,14 @@ impl SshInstallTmuxBlock {
         let package_manager = &self.system_details.package_manager;
         Container::new(requested_script::render_requested_scripts(
             TitledScript {
-                title: format!("Install with {package_manager}"),
+                title: crate::t!(
+                    "terminal-ui-install-tmux-with-package-manager",
+                    manager = package_manager.to_string()
+                ),
                 content: tmux_system_install_script.to_string(),
             },
             TitledScript {
-                title: "Install to ~/.warp".to_string(),
+                title: crate::t!("terminal-ui-install-tmux-local").to_string(),
                 content: self.tmux_local_install_script.clone(),
             },
             *is_first_script_active,
@@ -288,12 +291,12 @@ impl SshInstallTmuxBlock {
 
     fn render_local_install_ui(&self, app: &AppContext) -> Box<dyn Element> {
         let header = if self.is_focused {
-            "Run this script to install tmux?"
+            crate::t!("terminal-ui-install-tmux-script-confirmation")
         } else {
-            ""
+            String::new()
         };
         Container::new(requested_script::render_requested_script(
-            header,
+            &header,
             &self.tmux_local_install_script,
             self.script_status.clone(),
             self.is_collapsed,
@@ -318,7 +321,7 @@ impl SshInstallTmuxBlock {
         appearance: &Appearance,
     ) -> Box<dyn Element> {
         let header_contents = render::build_header_row(
-            "Install tmux?",
+            crate::t!("terminal-ui-install-tmux-question"),
             Icon::new(UiIcon::Zap.into(), theme.active_ui_detail()),
             theme,
             appearance,
@@ -376,9 +379,9 @@ impl View for SshInstallTmuxBlock {
         );
 
         let explanation = if self.outdated_version {
-            "In order to Warpify your SSH session, a more recent version of tmux (>=3.0) must be installed. "
+            crate::t!("terminal-ui-tmux-upgrade-required")
         } else {
-            "In order to Warpify your SSH session, tmux must be installed. "
+            crate::t!("terminal-ui-tmux-install-required")
         };
 
         let warpify_description = vec![

@@ -703,9 +703,7 @@ fn render_body(props: ZeroStateBodyProps<'_>, app: &AppContext) -> Vec<Box<dyn E
                 key: "/init".to_owned(),
                 ..Default::default()
             }),
-            MessageItem::text(
-                "to index this codebase and generate an AGENTS.md for optimal performance",
-            ),
+            MessageItem::text(crate::t!("ai-ui-init-codebase-tip")),
         ])
         .with_text_color(main_text_color);
         body_items.push(
@@ -845,7 +843,7 @@ fn render_recent_conversations_section(
                         .finish(),
                         Text::new_inline(
                             if last_updated.timestamp() <= 0 {
-                                "Never".to_owned()
+                                crate::t!("common-never")
                             } else {
                                 format_approx_duration_from_now_utc(last_updated.to_utc())
                             },

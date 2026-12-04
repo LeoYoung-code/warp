@@ -52,11 +52,13 @@ impl SecretDisplayMode {
     }
 
     /// Display name for UI
-    pub fn display_name(self) -> &'static str {
+    pub fn display_name(self) -> String {
         match self {
-            SecretDisplayMode::Asterisks => "Asterisks",
-            SecretDisplayMode::Strikethrough => "Strikethrough",
-            SecretDisplayMode::AlwaysShow => "Always show secrets",
+            SecretDisplayMode::Asterisks => crate::t!("terminal-ui-secret-display-asterisks"),
+            SecretDisplayMode::Strikethrough => {
+                crate::t!("terminal-ui-secret-display-strikethrough")
+            }
+            SecretDisplayMode::AlwaysShow => crate::t!("terminal-ui-secret-display-always-show"),
         }
     }
 

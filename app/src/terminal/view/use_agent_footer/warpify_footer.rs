@@ -84,10 +84,14 @@ impl WarpifyFooterView {
     /// Updates the warpify button label, keybinding, and stores the current warpification mode.
     pub fn set_mode(&mut self, mode: WarpificationMode, ctx: &mut ViewContext<Self>) {
         let (label, binding_name) = match mode {
-            WarpificationMode::Ssh { .. } => {
-                ("Warpify SSH session", "terminal:warpify_ssh_session")
-            }
-            WarpificationMode::Subshell { .. } => ("Warpify subshell", "terminal:warpify_subshell"),
+            WarpificationMode::Ssh { .. } => (
+                crate::t!("terminal-ui-warpify-ssh-session"),
+                "terminal:warpify_ssh_session",
+            ),
+            WarpificationMode::Subshell { .. } => (
+                crate::t!("terminal-warpify-subshell"),
+                "terminal:warpify_subshell",
+            ),
         };
         self.warpify_button.update(ctx, |button, ctx| {
             button.set_label(label, ctx);

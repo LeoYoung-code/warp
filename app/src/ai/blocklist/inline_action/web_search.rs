@@ -45,9 +45,9 @@ impl WebSearchView {
         // 个性化进行时短语,对齐 opencode "Searching web..."。
         let _ = Appearance::as_ref(app);
         let text = if let Some(q) = query {
-            format!("Searching the web for \"{q}\"...")
+            crate::t!("ai-ui-searching-web-query", query = q)
         } else {
-            "Searching the web...".to_string()
+            crate::t!("ai-ui-searching-web")
         };
 
         super::search_results_common::render_loading_header_animated(
@@ -65,9 +65,9 @@ impl WebSearchView {
         app: &AppContext,
     ) -> Box<dyn Element> {
         let title_text = if query.is_empty() {
-            "Searched the web".to_string()
+            crate::t!("ai-ui-searched-web")
         } else {
-            format!("Searched the web for \"{query}\"")
+            crate::t!("ai-ui-searched-web-query", query = query)
         };
 
         let body = if self.collapsible.is_expanded {
@@ -79,7 +79,7 @@ impl WebSearchView {
         render_collapsible_search_results(
             title_text,
             pages.len(),
-            "URLs",
+            &crate::t!("ai-ui-urls"),
             &self.collapsible,
             body,
             |ctx| {
@@ -118,7 +118,7 @@ impl WebSearchView {
 
         if pages.is_empty() {
             let no_results = Text::new_inline(
-                "No URLs found".to_string(),
+                crate::t!("ai-ui-no-urls-found"),
                 appearance.ui_font_family(),
                 appearance.monospace_font_size(),
             )

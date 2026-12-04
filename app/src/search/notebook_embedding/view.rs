@@ -26,8 +26,6 @@ use warpui::{
 
 use super::searcher::{EmbeddingSearchItemAction, EmbeddingSearchMixer};
 
-const DEFAULT_PLACEHOLDER_TEXT: &str = "Search for a reference";
-
 lazy_static! {
     static ref QUERY_RESULT_RENDERER_STYLES: QueryResultRendererStyles =
         QueryResultRendererStyles {
@@ -86,7 +84,7 @@ impl EmbeddingSearchMenu {
             SearchBar::new(
                 mixer.clone(),
                 search_bar_state.clone(),
-                DEFAULT_PLACEHOLDER_TEXT,
+                crate::t!("app-ui-search-for-a-reference"),
                 |result_index, result| {
                     QueryResultRenderer::new(
                         result,

@@ -29,18 +29,6 @@ use warpui::{
     Element, Entity, SingletonEntity, TypedActionView, View, ViewContext,
 };
 
-const TMUX_NOT_INSTALLED_ERROR: &str =
-    "tmux is not installed on the remote machine. Please install tmux and try again.";
-const UNSUPPORTED_TMUX_VERSION_ERROR: &str =
-    "The tmux version available on the remote machine is below 3.0. Please install tmux 3.0 or greater using a different method and try again.";
-const TMUX_FAILED_ERROR: &str =
-    "tmux failed to execute on the remote machine. Please re-install tmux and try again.";
-const WARPIFY_TIMEOUT_ERROR: &str = "Warpifying the session hit a timeout.";
-const UNSUPPORTED_SHELL_ERROR: &str =
-    "Unsupported shell. Please set bash, zsh, or fish as your default shell and try again.";
-const TMUX_INSTALL_FAILED_ERROR: &str =
-    "The tmux install hit an unexpected error. Please install tmux manually and try again.";
-
 const SSH_GITHUB_ISSUE_URL: &str = "https://github.com/zerx-lab/warp/issues/new?assignees=&labels=Bugs,SSH-tmux&projects=&template=03_ssh_tmux.yml";
 
 fn get_ssh_github_issue_url(title: &str) -> String {
@@ -56,37 +44,55 @@ fn get_ssh_github_issue_url(title: &str) -> String {
 }
 
 impl WarpificationUnavailableReason {
-    fn error_message(&self) -> &'static str {
+    fn error_message(&self) -> String {
         match self {
-            WarpificationUnavailableReason::TmuxNotInstalled { .. } => TMUX_NOT_INSTALLED_ERROR,
-            WarpificationUnavailableReason::UnsupportedTmuxVersion { .. } => {
-                UNSUPPORTED_TMUX_VERSION_ERROR
+            WarpificationUnavailableReason::TmuxNotInstalled { .. } => {
+                crate::t!("terminal-ui-tmux-not-installed-error")
             }
-            WarpificationUnavailableReason::TmuxFailed => TMUX_FAILED_ERROR,
-            WarpificationUnavailableReason::Timeout { .. } => WARPIFY_TIMEOUT_ERROR,
-            WarpificationUnavailableReason::UnsupportedShell { .. } => UNSUPPORTED_SHELL_ERROR,
-            WarpificationUnavailableReason::TmuxInstallFailed { .. } => TMUX_INSTALL_FAILED_ERROR,
+            WarpificationUnavailableReason::UnsupportedTmuxVersion { .. } => {
+                crate::t!("terminal-ui-tmux-version-error")
+            }
+            WarpificationUnavailableReason::TmuxFailed => {
+                crate::t!("terminal-ui-tmux-execution-error")
+            }
+            WarpificationUnavailableReason::Timeout { .. } => {
+                crate::t!("terminal-ui-warpify-timeout-error")
+            }
+            WarpificationUnavailableReason::UnsupportedShell { .. } => {
+                crate::t!("terminal-ui-unsupported-shell-error")
+            }
+            WarpificationUnavailableReason::TmuxInstallFailed { .. } => {
+                crate::t!("terminal-ui-tmux-install-error")
+            }
         }
     }
 
-    fn error_title(&self) -> &'static str {
+    fn error_title(&self) -> String {
         match self {
-            WarpificationUnavailableReason::TmuxNotInstalled { .. } => "tmux Not Installed",
-            WarpificationUnavailableReason::UnsupportedTmuxVersion { .. } => {
-                "Unsupported Tmux Version"
+            WarpificationUnavailableReason::TmuxNotInstalled { .. } => {
+                crate::t!("terminal-ui-tmux-not-installed-title")
             }
-            WarpificationUnavailableReason::TmuxFailed => "tmux Failed",
+            WarpificationUnavailableReason::UnsupportedTmuxVersion { .. } => {
+                crate::t!("terminal-ui-tmux-version-title")
+            }
+            WarpificationUnavailableReason::TmuxFailed => {
+                crate::t!("terminal-ui-tmux-failed-title")
+            }
             WarpificationUnavailableReason::Timeout {
                 is_tmux_install, ..
             } => {
                 if *is_tmux_install {
-                    "tmux Install Timeout"
+                    crate::t!("terminal-ui-tmux-install-timeout-title")
                 } else {
-                    "SSH Warpify Timeout"
+                    crate::t!("terminal-ui-ssh-warpify-timeout-title")
                 }
             }
-            WarpificationUnavailableReason::UnsupportedShell { .. } => "Unsupported Shell",
-            WarpificationUnavailableReason::TmuxInstallFailed { .. } => "tmux Install Failed",
+            WarpificationUnavailableReason::UnsupportedShell { .. } => {
+                crate::t!("terminal-ui-unsupported-shell-title")
+            }
+            WarpificationUnavailableReason::TmuxInstallFailed { .. } => {
+                crate::t!("terminal-ui-tmux-install-failed-title")
+            }
         }
     }
 }
@@ -174,7 +180,7 @@ impl SshErrorBlock {
         appearance: &Appearance,
     ) -> Box<dyn Element> {
         let header_contents = warpify::render::build_header_row(
-            "Error Warpifying session",
+            crate::t!("terminal-ui-warpify-session-failed"),
             Icon::new(UiIcon::AlertTriangle.into(), theme.ui_error_color()),
             theme,
             appearance,
@@ -228,7 +234,7 @@ impl View for SshErrorBlock {
         content.add_child(self.render_title_ui(app, theme, appearance));
 
         content.add_child(warpify::render::description_row(
-            self.error_reason.error_message(),
+            &self.error_reason.error_message(),
             theme,
             appearance,
         ));
@@ -243,7 +249,7 @@ impl View for SshErrorBlock {
                     )),
                     FormattedTextFragment::hyperlink(
                         crate::t!("terminal-ssh-report-issue-link"),
-                        get_ssh_github_issue_url(self.error_reason.error_title()),
+                        get_ssh_github_issue_url(&self.error_reason.error_title()),
                     ),
                     FormattedTextFragment::plain_text(crate::t!(
                         "terminal-ssh-report-issue-suffix"

@@ -581,6 +581,9 @@ pub enum FeatureFlag {
     /// Ctrl-G intercepts the keystroke and opens Zap's input editor instead of $EDITOR.
     CLIAgentRichInput,
 
+    /// 允许将 CLI 子代理对话浮窗展开到来源终端右侧分屏。
+    CLISubagentSplitPane,
+
     /// Enables incremental (diff-based) buffer updates for auto-reload instead of full replace.
     IncrementalAutoReload,
 

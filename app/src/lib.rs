@@ -2279,6 +2279,8 @@ pub fn enabled_features() -> HashSet<FeatureFlag> {
     // Issue #72: HTTP 代理设置页面。不走 channel 判断,所有 channel 含 zap-oss
     // 默认启用,作为企业 VPN / 公司代理场景的基本能力。
     flags.insert(FeatureFlag::HttpProxySettings);
+    // CLI 对话可展开到同一标签页右侧，仍允许运行时关闭入口。
+    flags.insert(FeatureFlag::CLISubagentSplitPane);
 
     let extra_flags: &[FeatureFlag] = &[
         #[cfg(feature = "autoupdate")]

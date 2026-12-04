@@ -68,6 +68,7 @@ pub fn init(override_locale: Option<&str>) {
     propagate_ui_locale(&loader);
 
     let _ = LANGUAGE_LOADER.set(loader);
+    warpui::set_ui_localizer(t_or);
 }
 
 /// Forward the resolved UI locale to `warpui::set_ui_locale` so DirectWrite / CoreText
@@ -222,6 +223,18 @@ macro_rules! t {
             }
         }
     }};
+    ($message_id:literal, $($name:ident = $value:expr),+ $(,)?) => {{
+        match $crate::i18n::loader() {
+            Some(loader) => ::i18n_embed_fl::fl!(loader, $message_id, $($name = ($value)),+),
+            None => {
+                ::log::warn!(
+                    "[i18n] t!({:?}, ...) called before init(); returning key as-is",
+                    $message_id
+                );
+                String::from($message_id)
+            }
+        }
+    }};
     ($message_id:literal, $($args:tt)*) => {{
         match $crate::i18n::loader() {
             Some(loader) => ::i18n_embed_fl::fl!(loader, $message_id, $($args)*),
@@ -256,6 +269,10 @@ pub fn t_or(message_id: &str, fallback: &str) -> String {
         _ => fallback.to_string(),
     }
 }
+
+#[cfg(test)]
+#[path = "i18n_resource_tests.rs"]
+mod resource_tests;
 
 #[cfg(test)]
 mod tests {

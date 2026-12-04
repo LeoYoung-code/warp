@@ -96,8 +96,13 @@ const DIALOG_WIDTH: f32 = 460.;
 const AI_ASSIST_BUTTON_SIZE: f32 = 96.;
 const SCROLLBAR_WIDTH: ScrollbarWidth = ScrollbarWidth::Auto;
 
-const COMMAND_EDITOR_PLACEHOLDER_TEXT: &str =
-    "echo \"Hello {{your_name}}\" # insert arguments with curly braces\n# enter a single-line command or an entire shell script";
+fn command_placeholder_text() -> String {
+    format!(
+        "echo \"Hello {{{{your_name}}}}\" # {}\n# {}",
+        crate::t!("app-ui-workflow-argument-help"),
+        crate::t!("app-ui-workflow-script-help")
+    )
+}
 const DEFAULT_ARGUMENT_PREFIX: &str = "argument";
 
 #[derive(Default)]
@@ -244,7 +249,7 @@ impl WorkflowModal {
             ctx,
             Some(CONTENT_EDITOR_FONT_SIZE),
             None,
-            Some(COMMAND_EDITOR_PLACEHOLDER_TEXT),
+            Some(&command_placeholder_text()),
             true,  /* vim_keybindings */
             false, /* single_line */
         );

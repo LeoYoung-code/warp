@@ -158,8 +158,8 @@ impl OnboardingAgenticSuggestionsBlock {
         let agent_suggestions = vec![
             (
                 AgenticSuggestionsContent {
-                    title: "Create a snake game in Python from scratch".to_string(),
-                    description: "Have Agent Mode walk you through creating a snake game from end-to-end".to_string(),
+                    title: crate::t!("terminal-ui-onboarding-snake-title").to_string(),
+                    description: crate::t!("terminal-ui-onboarding-snake-description").to_string(),
                     prompt: "Make a snake game for playing in the terminal using python. Use the code tool and requested commands to do it for me. Before deciding on a solution, make sure I have all the prerequisites installed. At the end of our conversation, the app should run without any additional steps.".to_string(),
                     chip_type: OnboardingChipType::PythonSnakeGame,
                     icon: UIIcon::Icon::GamingPad,
@@ -168,8 +168,8 @@ impl OnboardingAgenticSuggestionsBlock {
             ),
             (
                 AgenticSuggestionsContent {
-                    title: format!("Explore git history in {git_repo_trimmed}"),
-                    description: "Work with Agent Mode to understand recent changes to a git repository".to_string(),
+                    title: crate::t!("terminal-ui-onboarding-git-history-title", repository = git_repo_trimmed),
+                    description: crate::t!("terminal-ui-onboarding-git-history-description").to_string(),
                     prompt: format!("Explore my git history in {git_repo_path} and provide me a summary."),
                     chip_type: OnboardingChipType::ExploreGitHistory,
                     icon: UIIcon::Icon::BookOpen,
@@ -178,8 +178,8 @@ impl OnboardingAgenticSuggestionsBlock {
             ),
             (
                 AgenticSuggestionsContent {
-                    title: "Create a Matrix-styled custom theme".to_string(),
-                    description: "Make your terminal look like you entered the Matrix".to_string(),
+                    title: crate::t!("terminal-ui-onboarding-matrix-title").to_string(),
+                    description: crate::t!("terminal-ui-onboarding-matrix-description").to_string(),
                     prompt: format!("First check if {matrix_save_directory} exists, and create this path if it doesn't already exist. Then create a matrix theme for my Zap terminal without a background image field, following exact YAML structure on the warp website without any extra or missing fields. Call it matrix.yaml and save it in the directory we previously created. Once you've verified that the theme is correct and ready to be applied, let me know by only saying 'The matrix theme is now available at <path>.'."),
                     chip_type: OnboardingChipType::MatrixThemePicker,
                     icon: UIIcon::Icon::PaintBrush,
@@ -188,8 +188,8 @@ impl OnboardingAgenticSuggestionsBlock {
             ),
             (
                 AgenticSuggestionsContent {
-                    title: "Something else?".to_string(),
-                    description: "Pair with an Agent to accomplish another task".to_string(),
+                    title: crate::t!("terminal-ui-onboarding-other-title").to_string(),
+                    description: crate::t!("terminal-ui-onboarding-other-description").to_string(),
                     prompt: "What can you help with me on?".to_string(),
                     chip_type: OnboardingChipType::Other,
                     icon: UIIcon::Icon::Stars,
@@ -589,15 +589,10 @@ impl OnboardingAgenticSuggestionsBlock {
         let font_size = appearance.monospace_font_size();
         let font_color = current_theme.main_text_color(current_theme.background());
 
-        const WELCOME_TEXT_LINE_ONE: &str = "Welcome to Zap!";
-        const WELCOME_TEXT_LINE_TWO_PART_ONE: &str =
-            "Here are a few examples of how to leverage the power of AI in your terminal using";
-        const WELCOME_TEXT_LINE_TWO_PART_TWO: &str = " Agent Mode";
-
         Flex::column()
             .with_children(vec![
                 Container::new(
-                    Text::new(WELCOME_TEXT_LINE_ONE, font_family, font_size)
+                    Text::new(crate::t!("auth-welcome-title"), font_family, font_size)
                         .with_color(font_color.into_solid())
                         .finish(),
                 )
@@ -605,9 +600,11 @@ impl OnboardingAgenticSuggestionsBlock {
                 .finish(),
                 FormattedTextElement::new(
                     FormattedText::new([FormattedTextLine::Line(vec![
-                        FormattedTextFragment::plain_text(WELCOME_TEXT_LINE_TWO_PART_ONE),
+                        FormattedTextFragment::plain_text(crate::t!(
+                            "terminal-ui-onboarding-examples-intro"
+                        )),
                         FormattedTextFragment::weighted(
-                            WELCOME_TEXT_LINE_TWO_PART_TWO,
+                            crate::t!("terminal-ui-onboarding-agent-mode"),
                             Some(CustomWeight::Bold),
                         ),
                     ])]),
@@ -653,7 +650,7 @@ impl OnboardingAgenticSuggestionsBlock {
                     )
                     .with_child(
                         Text::new(
-                            "Thinking...".to_owned(),
+                            crate::t!("terminal-ui-thinking").to_owned(),
                             appearance.ui_font_family(),
                             appearance.monospace_font_size(),
                         )

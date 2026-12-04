@@ -218,7 +218,7 @@ impl AgentRunDisplayStatus {
                     .status_message
                     .as_ref()
                     .map(|m| m.message.clone())
-                    .unwrap_or_else(|| "Task blocked".to_string()),
+                    .unwrap_or_else(|| crate::t!("ai-ui-task-blocked")),
             },
             AmbientAgentTaskState::Cancelled => Self::TaskCancelled,
             AmbientAgentTaskState::Unknown => Self::TaskUnknown,
@@ -295,24 +295,28 @@ impl AgentRunDisplayStatus {
 impl std::fmt::Display for AgentRunDisplayStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            AgentRunDisplayStatus::TaskQueued => write!(f, "Queued"),
-            AgentRunDisplayStatus::TaskPending => write!(f, "Pending"),
-            AgentRunDisplayStatus::TaskClaimed => write!(f, "Claimed"),
+            AgentRunDisplayStatus::TaskQueued => f.write_str(&crate::t!("ai-ui-queued")),
+            AgentRunDisplayStatus::TaskPending => f.write_str(&crate::t!("ai-history-pending")),
+            AgentRunDisplayStatus::TaskClaimed => f.write_str(&crate::t!("ai-ui-claimed")),
             AgentRunDisplayStatus::TaskInProgress
-            | AgentRunDisplayStatus::ConversationInProgress => write!(f, "In progress"),
-            AgentRunDisplayStatus::TaskSucceeded | AgentRunDisplayStatus::ConversationSucceeded => {
-                write!(f, "Done")
+            | AgentRunDisplayStatus::ConversationInProgress => {
+                f.write_str(&crate::t!("ai-ui-in-progress"))
             }
-            AgentRunDisplayStatus::TaskFailed => write!(f, "Failed"),
+            AgentRunDisplayStatus::TaskSucceeded | AgentRunDisplayStatus::ConversationSucceeded => {
+                f.write_str(&crate::t!("common-done"))
+            }
+            AgentRunDisplayStatus::TaskFailed => f.write_str(&crate::t!("common-failed")),
             AgentRunDisplayStatus::TaskError | AgentRunDisplayStatus::ConversationError => {
-                write!(f, "Error")
+                f.write_str(&crate::t!("common-error"))
             }
             AgentRunDisplayStatus::TaskBlocked { .. }
-            | AgentRunDisplayStatus::ConversationBlocked { .. } => write!(f, "Blocked"),
-            AgentRunDisplayStatus::TaskCancelled | AgentRunDisplayStatus::ConversationCancelled => {
-                write!(f, "Cancelled")
+            | AgentRunDisplayStatus::ConversationBlocked { .. } => {
+                f.write_str(&crate::t!("ai-ui-blocked"))
             }
-            AgentRunDisplayStatus::TaskUnknown => write!(f, "Failed"),
+            AgentRunDisplayStatus::TaskCancelled | AgentRunDisplayStatus::ConversationCancelled => {
+                f.write_str(&crate::t!("sftp-transfer-status-cancelled"))
+            }
+            AgentRunDisplayStatus::TaskUnknown => f.write_str(&crate::t!("common-failed")),
         }
     }
 }
@@ -362,7 +366,7 @@ impl ConversationOrTask<'_> {
                         .status_message
                         .as_ref()
                         .map(|m| m.message.clone())
-                        .unwrap_or_else(|| "Task blocked".to_string()),
+                        .unwrap_or_else(|| crate::t!("ai-ui-task-blocked")),
                 },
                 AmbientAgentTaskState::Failed
                 | AmbientAgentTaskState::Error
@@ -471,12 +475,18 @@ impl ConversationOrTask<'_> {
             // TODO this should really be done server-side
             ConversationOrTask::Task(task) => {
                 let Some(duration) = task.run_time() else {
-                    return Some("Not started".to_string());
+                    return Some(crate::t!("ai-ui-not-started"));
                 };
                 if duration.num_minutes() < 1 {
-                    Some(format!("{} seconds", duration.num_seconds()))
+                    Some(crate::t!(
+                        "ai-ui-duration-seconds",
+                        seconds = duration.num_seconds()
+                    ))
                 } else {
-                    Some(format!("{} minutes", duration.num_minutes()))
+                    Some(crate::t!(
+                        "ai-ui-duration-minutes",
+                        minutes = duration.num_minutes()
+                    ))
                 }
             }
             // Local conversations don't currently track run time

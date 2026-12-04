@@ -330,7 +330,7 @@ impl CommentEditor {
             .finish();
 
         let label = Text::new(
-            "Comment imported from GitHub".to_string(),
+            crate::t!("app-ui-comment-imported-from-github").to_string(),
             appearance.ui_font_family(),
             appearance.ui_font_size(),
         )

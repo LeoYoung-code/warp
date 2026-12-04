@@ -165,34 +165,28 @@ impl VoiceInputToggleKey {
     }
 
     /// Display name for choosing key from the AI settings page.
-    pub fn display_name(&self) -> &'static str {
-        // We use the underlying host OS to determine the correct key name to display.
-        let (super_key_name, alt_key_name): (&'static str, &'static str) =
-            match OperatingSystem::get() {
-                OperatingSystem::Mac => ("Command", "Option"),
-                OperatingSystem::Windows => ("Windows", "Alt"),
-                OperatingSystem::Linux | OperatingSystem::Other(_) => ("Super", "Alt"),
-            };
-
-        match self {
-            VoiceInputToggleKey::None => "None",
-            VoiceInputToggleKey::Fn => "Fn",
-            VoiceInputToggleKey::AltLeft => {
-                Box::leak(format!("{alt_key_name} (Left)").into_boxed_str())
-            }
-            VoiceInputToggleKey::AltRight => {
-                Box::leak(format!("{alt_key_name} (Right)").into_boxed_str())
-            }
-            VoiceInputToggleKey::ControlLeft => "Control (Left)",
-            VoiceInputToggleKey::ControlRight => "Control (Right)",
-            VoiceInputToggleKey::SuperLeft => {
-                Box::leak(format!("{super_key_name} (Left)").into_boxed_str())
-            }
-            VoiceInputToggleKey::SuperRight => {
-                Box::leak(format!("{super_key_name} (Right)").into_boxed_str())
-            }
-            VoiceInputToggleKey::ShiftLeft => "Shift (Left)",
-            VoiceInputToggleKey::ShiftRight => "Shift (Right)",
+    pub fn display_name(&self) -> String {
+        let (super_key_name, alt_key_name) = match OperatingSystem::get() {
+            OperatingSystem::Mac => ("Command", "Option"),
+            OperatingSystem::Windows => ("Windows", "Alt"),
+            OperatingSystem::Linux | OperatingSystem::Other(_) => ("Super", "Alt"),
+        };
+        let (key, is_left) = match self {
+            VoiceInputToggleKey::None => return crate::t!("common-none"),
+            VoiceInputToggleKey::Fn => return "Fn".to_owned(),
+            VoiceInputToggleKey::AltLeft => (alt_key_name, true),
+            VoiceInputToggleKey::AltRight => (alt_key_name, false),
+            VoiceInputToggleKey::ControlLeft => ("Control", true),
+            VoiceInputToggleKey::ControlRight => ("Control", false),
+            VoiceInputToggleKey::SuperLeft => (super_key_name, true),
+            VoiceInputToggleKey::SuperRight => (super_key_name, false),
+            VoiceInputToggleKey::ShiftLeft => ("Shift", true),
+            VoiceInputToggleKey::ShiftRight => ("Shift", false),
+        };
+        if is_left {
+            crate::t!("app-ui-key-left", key = key)
+        } else {
+            crate::t!("app-ui-key-right", key = key)
         }
     }
 
@@ -318,13 +312,15 @@ settings::macros::implement_setting_for_enum!(
 
 impl DefaultSessionMode {
     /// Display name for the settings dropdown.
-    pub fn display_name(&self) -> &'static str {
+    pub fn display_name(&self) -> String {
         match self {
-            DefaultSessionMode::Terminal => "Terminal",
-            DefaultSessionMode::Agent => "Agent",
-            DefaultSessionMode::AmbientAgent => "Ambient Agent",
-            DefaultSessionMode::TabConfig => "Tab Config",
-            DefaultSessionMode::DockerSandbox => "Local Docker Sandbox",
+            DefaultSessionMode::Terminal => crate::t!("workspace-new-session-terminal"),
+            DefaultSessionMode::Agent => crate::t!("child-agent-default-name"),
+            DefaultSessionMode::AmbientAgent => crate::t!("app-ui-ambient-agent"),
+            DefaultSessionMode::TabConfig => crate::t!("app-ui-tab-config"),
+            DefaultSessionMode::DockerSandbox => {
+                crate::t!("workspace-new-session-local-docker-sandbox")
+            }
         }
     }
 }
@@ -368,11 +364,11 @@ settings::macros::implement_setting_for_enum!(
 
 impl ThinkingDisplayMode {
     /// Display name for the settings dropdown.
-    pub fn display_name(&self) -> &'static str {
+    pub fn display_name(&self) -> String {
         match self {
-            ThinkingDisplayMode::ShowAndCollapse => "Show & collapse",
-            ThinkingDisplayMode::AlwaysShow => "Always show",
-            ThinkingDisplayMode::NeverShow => "Never show",
+            ThinkingDisplayMode::ShowAndCollapse => crate::t!("app-ui-show-collapse"),
+            ThinkingDisplayMode::AlwaysShow => crate::t!("app-ui-always-show"),
+            ThinkingDisplayMode::NeverShow => crate::t!("app-ui-never-show"),
         }
     }
 
@@ -716,16 +712,16 @@ pub enum ReasoningEffortSetting {
 }
 
 impl ReasoningEffortSetting {
-    pub fn display_name(&self) -> &'static str {
+    pub fn display_name(&self) -> String {
         match self {
-            Self::Auto => "Auto",
-            Self::Off => "Off",
-            Self::Minimal => "Minimal",
-            Self::Low => "Low",
-            Self::Medium => "Medium",
-            Self::High => "High",
-            Self::XHigh => "XHigh",
-            Self::Max => "Max",
+            Self::Auto => crate::t!("settings-exec-profile-auto"),
+            Self::Off => crate::t!("settings-network-mode-off"),
+            Self::Minimal => crate::t!("app-ui-minimal"),
+            Self::Low => crate::t!("app-ui-low"),
+            Self::Medium => crate::t!("app-ui-medium"),
+            Self::High => crate::t!("app-ui-high"),
+            Self::XHigh => crate::t!("app-ui-xhigh"),
+            Self::Max => crate::t!("app-ui-max"),
         }
     }
 

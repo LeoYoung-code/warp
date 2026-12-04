@@ -85,9 +85,9 @@ fn show_in_file_explorer_tooltip(
     mouse_state: MouseStateHandle,
 ) -> GridTooltipLink {
     let text = if cfg!(target_os = "macos") {
-        "Show in Finder"
+        crate::t!("menu-block-show-in-finder")
     } else {
-        "Show containing folder"
+        crate::t!("menu-block-show-containing-folder")
     }
     .to_string();
     GridTooltipLink {

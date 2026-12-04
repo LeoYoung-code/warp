@@ -67,7 +67,12 @@ impl Entity for SshWarpifyBlock {
 impl SshWarpifyBlock {
     fn render_title_ui(&self, theme: &WarpTheme, appearance: &Appearance) -> Box<dyn Element> {
         let icon = Icon::new(UiIcon::Zap.into(), theme.active_ui_detail());
-        warpify::render::header_row("Warpifying SSH Session...", icon, theme, appearance)
+        warpify::render::header_row(
+            crate::t!("terminal-ui-warpifying-ssh"),
+            icon,
+            theme,
+            appearance,
+        )
     }
 }
 
@@ -79,9 +84,7 @@ pub fn warpify_description(
     let theme = appearance.theme();
 
     let description = FormattedText::new(vec![FormattedTextLine::Line(vec![
-        FormattedTextFragment::plain_text(
-            "Bring Zap's features to your remote session. Blocks, full text editing, auto-complete, Oz, and more. "
-        ),
+        FormattedTextFragment::plain_text(crate::t!("terminal-ui-warpify-ssh-description")),
         FormattedTextFragment::hyperlink(crate::t!("common-learn-more"), SSH_DOCS_URL),
     ])]);
     warpify::render::build_description_row(description, theme, appearance, hyperlink_index.clone())

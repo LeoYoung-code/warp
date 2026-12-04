@@ -128,7 +128,7 @@ pub fn init(app: &mut AppContext) {
     sync_inputs::init(app);
 
     app.register_fixed_bindings([FixedBinding::empty(
-        "Dump debug info",
+        crate::t!("app-ui-dump-debug-info"),
         WorkspaceAction::DumpDebugInfo,
         id!("Workspace"),
     )]);

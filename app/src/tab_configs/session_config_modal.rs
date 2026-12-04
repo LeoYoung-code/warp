@@ -166,7 +166,7 @@ impl SessionConfigModal {
         let theme = appearance.theme();
 
         let title = FormattedTextElement::from_str(
-            "Create your first tab config",
+            crate::t!("app-ui-create-your-first-tab-config"),
             appearance.ui_font_family(),
             24.,
         )

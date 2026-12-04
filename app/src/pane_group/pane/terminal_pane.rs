@@ -526,6 +526,14 @@ fn handle_terminal_view_event(
 
     if group.pane_contents.contains_key(&pane_id) {
         match event {
+            Event::ExpandCLISubagent { block_id } => {
+                group.open_cli_subagent_pane(terminal_pane_id, block_id.clone(), ctx);
+            }
+            Event::ResetCLISubagentPane { block_id } => {
+                if let Some(source) = group.terminal_view_from_pane_id(terminal_pane_id, ctx) {
+                    group.remove_cli_subagent_pane_for_block(source.id(), block_id, ctx);
+                }
+            }
             Event::Escape => ctx.emit(pane_group::Event::Escape),
             Event::ExecuteCommand(event) => {
                 ctx.emit(pane_group::Event::ExecuteCommand(event.clone()));
@@ -551,6 +559,9 @@ fn handle_terminal_view_event(
             }
             Event::Pane(pane_event) => group.handle_pane_event(pane_id, pane_event, ctx),
             Event::BlockListCleared => {
+                if let Some(source) = group.terminal_view_from_pane_id(terminal_pane_id, ctx) {
+                    group.remove_cli_subagent_panes(source.id(), ctx);
+                }
                 // Capture CMD-K to clear blocks here so we could remove
                 // all the associated blocks stored in the history.
                 if let Some(terminal_pane) = group.terminal_session_by_id(pane_id) {

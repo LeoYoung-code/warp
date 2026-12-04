@@ -266,13 +266,13 @@ impl InlineHistoryMenuView {
                     .with_size(ButtonSize::Small)
                     .on_click(|ctx| {
                         ctx.dispatch_typed_action(WorkspaceAction::ShowSettingsPageWithSearch {
-                            search_query: "commands history".into(),
+                            search_query: crate::t!("terminal-ui-settings-history-search-query"),
                             section: Some(SettingsSection::WarpAgent),
                         });
                     })
             });
             let header_config = InlineMenuHeaderConfig {
-                label: "History".to_string(),
+                label: crate::t!("terminal-ui-history").to_string(),
                 trailing_element: Some(Box::new(move |_app: &AppContext| {
                     ChildView::new(&configure_button).finish()
                 })),

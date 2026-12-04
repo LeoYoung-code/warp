@@ -786,7 +786,7 @@ impl AgentProvidersWidget {
         // ---- Modalities 区 ----
         let modalities_label = Container::new(
             Text::new(
-                "Modalities".to_string(),
+                crate::t!("app-ui-modalities").to_string(),
                 appearance.ui_font_family(),
                 appearance.ui_font_size(),
             )
@@ -828,7 +828,7 @@ impl AgentProvidersWidget {
             .with_run_spacing(4.)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(modality_chip(
-                "Image",
+                &crate::t!("app-ui-image"),
                 model.image,
                 row.image_chip_state.clone(),
                 ModelCapabilityKind::Image,
@@ -840,7 +840,7 @@ impl AgentProvidersWidget {
                 ModelCapabilityKind::Pdf,
             ))
             .with_child(modality_chip(
-                "Audio",
+                &crate::t!("app-ui-audio"),
                 model.audio,
                 row.audio_chip_state.clone(),
                 ModelCapabilityKind::Audio,
@@ -850,7 +850,7 @@ impl AgentProvidersWidget {
         // ---- Capabilities 区(reasoning / tool_call) ----
         let capabilities_label = Container::new(
             Text::new(
-                "Capabilities".to_string(),
+                crate::t!("app-ui-capabilities").to_string(),
                 appearance.ui_font_family(),
                 appearance.ui_font_size(),
             )
@@ -885,7 +885,7 @@ impl AgentProvidersWidget {
             .with_run_spacing(4.)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(bool_chip(
-                "Reasoning",
+                &crate::t!("app-ui-reasoning"),
                 model.reasoning,
                 row.reasoning_chip_state.clone(),
                 AISettingsPageAction::ToggleAgentProviderModelReasoning {
@@ -894,7 +894,7 @@ impl AgentProvidersWidget {
                 },
             ))
             .with_child(bool_chip(
-                "Tool Calling",
+                &crate::t!("app-ui-tool-calling"),
                 model.tool_call,
                 row.tool_call_chip_state.clone(),
                 AISettingsPageAction::ToggleAgentProviderModelToolCall {
@@ -906,7 +906,7 @@ impl AgentProvidersWidget {
 
         // ---- Remove 按钮(展开后才出现,避免折叠态误删)----
         let remove_button = Self::render_card_button_preserving_draft(
-            "Remove model",
+            &crate::t!("app-ui-remove-model"),
             row.remove_button_state.clone(),
             draft_editors,
             AISettingsPageAction::RemoveAgentProviderModel {
@@ -1010,7 +1010,7 @@ impl AgentProvidersWidget {
 
         let headers_label = Container::new(
             Text::new(
-                "Extra Headers".to_string(),
+                crate::t!("app-ui-extra-headers").to_string(),
                 appearance.ui_font_family(),
                 appearance.ui_font_size(),
             )
@@ -1065,7 +1065,7 @@ impl AgentProvidersWidget {
         }
 
         let add_header_button = Self::render_card_button_preserving_draft(
-            "+ Add Header",
+            &crate::t!("app-ui-add-header"),
             row.add_header_button_state.clone(),
             draft_editors.clone(),
             AISettingsPageAction::AddAgentProviderHeader {

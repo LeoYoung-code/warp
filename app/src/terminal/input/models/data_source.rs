@@ -461,7 +461,7 @@ impl SearchItem for ModelSearchItem {
                     .build()
                     .on_click(|ctx, _, _| {
                         ctx.dispatch_typed_action(WorkspaceAction::ShowSettingsPageWithSearch {
-                            search_query: "agent provider".to_string(),
+                            search_query: crate::t!("settings-agent-providers-title"),
                             section: Some(SettingsSection::WarpAgent),
                         });
                     })
@@ -556,11 +556,12 @@ impl SearchItem for ModelSearchItem {
 
             let text_fragments = if byok_available {
                 vec![
-                    FormattedTextFragment::plain_text(format!(
-                        "{display_name} can be used by adding your own key. "
+                    FormattedTextFragment::plain_text(crate::t!(
+                        "terminal-ui-model-requires-own-key",
+                        model = display_name.as_str()
                     )),
                     FormattedTextFragment::hyperlink_action(
-                        "Bring your own key",
+                        crate::t!("terminal-ui-bring-your-own-key"),
                         WorkspaceAction::ShowSettingsPageWithSearch {
                             search_query: "api".to_string(),
                             section: Some(SettingsSection::WarpAgent),
@@ -568,8 +569,9 @@ impl SearchItem for ModelSearchItem {
                     ),
                 ]
             } else {
-                vec![FormattedTextFragment::plain_text(format!(
-                    "{display_name} is not available in the current local configuration."
+                vec![FormattedTextFragment::plain_text(crate::t!(
+                    "terminal-ui-model-unavailable-local",
+                    model = display_name.as_str()
                 ))]
             };
 

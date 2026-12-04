@@ -7,6 +7,8 @@ mod context_model;
 mod controller;
 mod passive_suggestions;
 pub(super) use controller::RequestInput;
+#[cfg(test)]
+pub(crate) use controller::RequestInput as RequestInputForTest;
 pub mod history_model;
 pub mod inline_action;
 mod input_model;

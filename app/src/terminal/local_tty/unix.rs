@@ -703,7 +703,10 @@ fn spawn_docker_sandbox(
     // the PTY process spawns below.
     if let Err(e) = prepare_docker_sandbox(&docker_starter) {
         log::error!("Failed to prepare Docker sandbox: {e}");
-        return Err(Error::msg(format!("Docker sandbox setup failed: {e}")));
+        return Err(Error::msg(crate::t!(
+            "terminal-ui-docker-sandbox-setup-failed",
+            error = e.to_string()
+        )));
     }
 
     let PtyOptions {

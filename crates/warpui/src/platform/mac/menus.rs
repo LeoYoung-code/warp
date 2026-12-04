@@ -161,7 +161,7 @@ extern "C" {
 }
 
 struct StandardMenuItemProperties {
-    title: &'static str,    // menu item title
+    title: String,          // menu item title
     action: &'static str,   // the selector name
     shortcut: &'static str, // the key equivalent string, or empty for none
     modifiers: NSEventModifierFlags,
@@ -175,13 +175,14 @@ fn resolve_standard_action(action: StandardAction) -> StandardMenuItemProperties
     let none = NSEventModifierFlags::empty();
 
     fn make(
-        title: &'static str,
+        title_key: &'static str,
+        fallback: &'static str,
         action: &'static str,
         modifiers: NSEventModifierFlags,
         shortcut: &'static str,
     ) -> StandardMenuItemProperties {
         StandardMenuItemProperties {
-            title,
+            title: crate::localized_ui(title_key, fallback),
             action,
             shortcut,
             modifiers,
@@ -189,20 +190,52 @@ fn resolve_standard_action(action: StandardAction) -> StandardMenuItemProperties
     }
 
     match action {
-        StandardAction::Close => make("Close Window", "performClose:", none, ""),
-        StandardAction::Quit => make("Quit Zap", "terminate:", cmd, "q"),
-        StandardAction::Hide => make("Hide Zap", "hide:", cmd, "h"),
-        StandardAction::HideOtherApps => {
-            make("Hide Others", "hideOtherApplications:", cmd | option, "h")
-        }
-        StandardAction::ShowAllApps => make("Show All", "unhideAllApplications:", none, ""),
-        StandardAction::Minimize => make("Minimize", "performMiniaturize:", cmd, "m"),
-        StandardAction::Zoom => make("Zoom", "performZoom:", none, ""),
-        StandardAction::BringAllToFront => make("Bring All to Front", "arrangeInFront:", none, ""),
-        StandardAction::ToggleFullScreen => {
-            make("ToggleFullScreen", "toggleFullScreen:", cmd | ctrl, "f")
-        }
-        StandardAction::Paste => make("Paste", "paste:", none, ""),
+        StandardAction::Close => make(
+            "ui-menu-close-window",
+            "Close Window",
+            "performClose:",
+            none,
+            "",
+        ),
+        StandardAction::Quit => make("ui-menu-quit", "Quit Zap", "terminate:", cmd, "q"),
+        StandardAction::Hide => make("ui-menu-hide", "Hide Zap", "hide:", cmd, "h"),
+        StandardAction::HideOtherApps => make(
+            "ui-menu-hide-others",
+            "Hide Others",
+            "hideOtherApplications:",
+            cmd | option,
+            "h",
+        ),
+        StandardAction::ShowAllApps => make(
+            "ui-menu-show-all",
+            "Show All",
+            "unhideAllApplications:",
+            none,
+            "",
+        ),
+        StandardAction::Minimize => make(
+            "ui-menu-minimize",
+            "Minimize",
+            "performMiniaturize:",
+            cmd,
+            "m",
+        ),
+        StandardAction::Zoom => make("ui-menu-zoom", "Zoom", "performZoom:", none, ""),
+        StandardAction::BringAllToFront => make(
+            "ui-menu-bring-all-front",
+            "Bring All to Front",
+            "arrangeInFront:",
+            none,
+            "",
+        ),
+        StandardAction::ToggleFullScreen => make(
+            "ui-menu-toggle-fullscreen",
+            "ToggleFullScreen",
+            "toggleFullScreen:",
+            cmd | ctrl,
+            "f",
+        ),
+        StandardAction::Paste => make("ui-menu-paste", "Paste", "paste:", none, ""),
     }
 }
 
@@ -309,7 +342,12 @@ unsafe fn make_menu_item(menu_item: MenuItem) -> id {
             nsmenu_item
         }
         MenuItem::Separator => NSMenuItem::separatorItem(nil),
-        MenuItem::Services => make_services_menu_item(),
+        MenuItem::Services => {
+            let item = make_services_menu_item();
+            let title = crate::localized_ui("ui-menu-services", "Services");
+            let _: () = msg_send![item, setTitle: make_nsstring(title)];
+            item
+        }
     }
 }
 

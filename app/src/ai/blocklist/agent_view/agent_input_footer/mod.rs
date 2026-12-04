@@ -489,7 +489,10 @@ impl AgentInputFooter {
                 #[cfg(not(target_family = "wasm"))]
                 if let CLIAgentSessionsModelEvent::Started { .. } = event {
                     if let Some(agent) = me.cli_agent(ctx) {
-                        let label = format!("Enable {} notifications", agent.display_name());
+                        let label = crate::t!(
+                            "ai-ui-enable-agent-notifications",
+                            agent = agent.display_name()
+                        );
                         me.install_plugin_button.update(ctx, |button, ctx| {
                             button.set_label(label, ctx);
                         });
@@ -1047,7 +1050,7 @@ impl AgentInputFooter {
                 else {
                     return Err((
                         PluginInstallError {
-                            message: "No plugin manager available".to_owned(),
+                            message: crate::t!("ai-ui-no-plugin-manager"),
                             log: String::new(),
                         },
                         None,
@@ -1129,7 +1132,6 @@ impl AgentInputFooter {
             .cli_agent(ctx)
             .and_then(plugin_manager_for)
             .map(|m| m.install_success_message())
-            .map(ToOwned::to_owned)
             .unwrap_or_else(|| crate::t!("ai-footer-plugin-installed-restart-session"));
         self.handle_plugin_operation(
             crate::t!("ai-footer-installing-warp-plugin"),
@@ -1147,7 +1149,6 @@ impl AgentInputFooter {
             .cli_agent(ctx)
             .and_then(plugin_manager_for)
             .map(|m| m.update_success_message())
-            .map(ToOwned::to_owned)
             .unwrap_or_else(|| crate::t!("ai-footer-plugin-updated-restart-session"));
         self.handle_plugin_operation(
             crate::t!("ai-footer-updating-warp-plugin"),
@@ -1651,9 +1652,9 @@ impl AgentInputFooter {
         AISettings::handle(ctx).update(ctx, |settings, ctx| {
             if let Some(toggle_key) = settings.maybe_setup_first_time_voice(ctx) {
                 ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                    let toast = DismissibleToast::success(format!(
-                        "Voice input is enabled. You can also press and hold the `{}` key to activate voice input (configure in Settings > AI > Voice)",
-                        toggle_key.display_name()
+                    let toast = DismissibleToast::success(crate::t!(
+                        "ai-ui-voice-input-enabled",
+                        key = toggle_key.display_name()
                     ));
                     toast_stack.add_ephemeral_toast(toast, window_id, ctx);
                 });
@@ -1707,7 +1708,7 @@ impl AgentInputFooter {
             }
             let icon = icon_for_context_window_usage(usage);
             let remaining_pct = ((1.0 - usage) * 100.0).round() as i32;
-            let tooltip = format!("{remaining_pct}% context remaining");
+            let tooltip = crate::t!("ai-ui-context-remaining", percent = remaining_pct);
 
             self.context_window_button.update(ctx, |button, ctx| {
                 button.set_icon(Some(icon), ctx);
@@ -1946,7 +1947,7 @@ fn render_ftu_callout(
                     Expanded::new(
                         1.,
                         Text::new(
-                            "Now using Full Terminal Agent's default model.",
+                            crate::t!("ai-ui-using-full-terminal-default-model"),
                             appearance.ui_font_family(),
                             appearance.monospace_font_size() - 2.,
                         )

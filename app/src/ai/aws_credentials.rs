@@ -32,10 +32,11 @@ pub enum LoadAwsCredentialsError {
 impl std::fmt::Display for LoadAwsCredentialsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotConfigured => write!(f, "No AWS credentials configured"),
-            Self::CredentialsLoadFailed(msg) => {
-                write!(f, "Failed to load AWS credentials: {msg}")
-            }
+            Self::NotConfigured => f.write_str(&crate::t!("ai-ui-aws-credentials-not-configured")),
+            Self::CredentialsLoadFailed(msg) => f.write_str(&crate::t!(
+                "ai-ui-aws-credentials-load-error",
+                message = msg.clone()
+            )),
         }
     }
 }
@@ -44,39 +45,39 @@ fn aws_profile_reference_for_message(profile: &str, capitalize_first_word: bool)
     let profile = profile.trim();
     if profile.is_empty() {
         if capitalize_first_word {
-            "The default AWS profile".to_string()
+            crate::t!("ai-ui-aws-default-profile-capitalized")
         } else {
-            "the default AWS profile".to_string()
+            crate::t!("ai-ui-aws-default-profile")
         }
     } else {
-        let article = if capitalize_first_word { "The" } else { "the" };
-        format!("{article} AWS profile `{profile}`")
+        if capitalize_first_word {
+            crate::t!("ai-ui-aws-profile-capitalized", profile = profile)
+        } else {
+            crate::t!("ai-ui-aws-profile", profile = profile)
+        }
     }
 }
 
 fn user_facing_aws_credentials_error_message(err: &CredentialsError, profile: &str) -> String {
     match err {
-        CredentialsError::CredentialsNotLoaded(_) => format!(
-            "AWS credentials were not found for {}. Log in with the AWS CLI or update your AWS credentials configuration, then refresh.",
-            aws_profile_reference_for_message(profile, false)
+        CredentialsError::CredentialsNotLoaded(_) => crate::t!(
+            "ai-ui-aws-profile-credentials-not-found",
+            profile = aws_profile_reference_for_message(profile, false)
         ),
         CredentialsError::ProviderTimedOut(_) => {
-            "Timed out while loading AWS credentials. Refresh and try again.".to_string()
+            crate::t!("ai-ui-aws-credentials-timeout")
         }
-        CredentialsError::InvalidConfiguration(_) => format!(
-            "{} is invalid or incomplete in your local AWS configuration. Update your AWS profile settings and credentials, then refresh.",
-            aws_profile_reference_for_message(profile, true)
+        CredentialsError::InvalidConfiguration(_) => crate::t!(
+            "ai-ui-aws-profile-invalid",
+            profile = aws_profile_reference_for_message(profile, true)
         ),
         CredentialsError::ProviderError(_) => {
-            "Unable to load AWS credentials from your configured provider. Refresh your AWS login and try again."
-                .to_string()
+            crate::t!("ai-ui-aws-credentials-provider-error")
         }
         CredentialsError::Unhandled(_) => {
-            "Unexpected error while loading AWS credentials. Refresh your AWS login and try again."
-                .to_string()
+            crate::t!("ai-ui-aws-credentials-unexpected-error")
         }
-        _ => "Unable to load AWS credentials. Refresh your AWS login and try again."
-            .to_string(),
+        _ => crate::t!("ai-ui-aws-credentials-error"),
     }
 }
 
@@ -284,7 +285,7 @@ fn refresh_aws_credentials_local_chain(
     );
     Box::pin(async move {
         rx.await
-            .unwrap_or_else(|_| Err("Credential refresh was interrupted".to_string()))
+            .unwrap_or_else(|_| Err(crate::t!("ai-ui-credentials-refresh-interrupted")))
     })
 }
 
@@ -393,7 +394,7 @@ fn refresh_aws_credentials_oidc(
     );
     Box::pin(async move {
         rx.await
-            .unwrap_or_else(|_| Err("Credential refresh was interrupted".to_string()))
+            .unwrap_or_else(|_| Err(crate::t!("ai-ui-credentials-refresh-interrupted")))
     })
 }
 

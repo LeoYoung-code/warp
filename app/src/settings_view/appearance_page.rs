@@ -233,7 +233,7 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
     ));
 
     app.register_fixed_bindings(vec![FixedBinding::empty(
-        "Start Input at the Top".to_string(),
+        crate::t!("app-ui-start-input-at-the-top").to_string(),
         builder(SettingsAction::AppearancePageToggle(
             AppearancePageAction::SetInputMode {
                 new_mode: InputMode::Waterfall,
@@ -245,7 +245,7 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
     .with_group(bindings::BindingGroup::Settings.as_str())]);
 
     app.register_fixed_bindings(vec![FixedBinding::empty(
-        "Pin Input to the Top".to_string(),
+        crate::t!("app-ui-pin-input-to-the-top").to_string(),
         builder(SettingsAction::AppearancePageToggle(
             AppearancePageAction::SetInputMode {
                 new_mode: InputMode::PinnedToTop,
@@ -257,7 +257,7 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
     .with_group(bindings::BindingGroup::Settings.as_str())]);
 
     app.register_fixed_bindings(vec![FixedBinding::empty(
-        "Pin Input to the Bottom".to_string(),
+        crate::t!("app-ui-pin-input-to-the-bottom").to_string(),
         builder(SettingsAction::AppearancePageToggle(
             AppearancePageAction::SetInputMode {
                 new_mode: InputMode::PinnedToBottom,
@@ -269,7 +269,7 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
 
     // Add command palette entry for toggling between Zap and Classic input modes
     app.register_fixed_bindings(vec![FixedBinding::empty(
-        "Toggle Input Mode (Zap/Classic)".to_string(),
+        crate::t!("app-ui-toggle-input-mode-zap-classic").to_string(),
         builder(SettingsAction::AppearancePageToggle(
             AppearancePageAction::ToggleInputMode,
         )),
@@ -297,8 +297,8 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
         toggle_binding_pairs.push(
             ToggleSettingActionPair::custom(
                 SettingActionPairDescriptions::new(
-                    "Show code review button in tab bar",
-                    "Hide code review button in tab bar",
+                    &crate::t!("app-ui-show-code-review-button-in-tab-bar"),
+                    &crate::t!("app-ui-hide-code-review-button-in-tab-bar"),
                 ),
                 builder(SettingsAction::AppearancePageToggle(
                     AppearancePageAction::ToggleShowCodeReviewButton,
@@ -337,7 +337,7 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
         // Add bindings for each visibility option.
         app.register_fixed_bindings([
             FixedBinding::empty(
-                "Always show tab bar".to_string(),
+                crate::t!("app-ui-always-show-tab-bar").to_string(),
                 builder(SettingsAction::AppearancePageToggle(
                     AppearancePageAction::SetWorkspaceDecorationVisibility(
                         WorkspaceDecorationVisibility::AlwaysShow,
@@ -347,7 +347,7 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
             )
             .with_group(bindings::BindingGroup::Settings.as_str()),
             FixedBinding::empty(
-                "Hide tab bar if fullscreen".to_string(),
+                crate::t!("app-ui-hide-tab-bar-if-fullscreen").to_string(),
                 builder(SettingsAction::AppearancePageToggle(
                     AppearancePageAction::SetWorkspaceDecorationVisibility(
                         WorkspaceDecorationVisibility::HideFullscreen,
@@ -357,7 +357,7 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
             )
             .with_group(bindings::BindingGroup::Settings.as_str()),
             FixedBinding::empty(
-                "Only show tab bar on hover".to_string(),
+                crate::t!("app-ui-only-show-tab-bar-on-hover").to_string(),
                 builder(SettingsAction::AppearancePageToggle(
                     AppearancePageAction::SetWorkspaceDecorationVisibility(
                         WorkspaceDecorationVisibility::OnHover,
@@ -1765,35 +1765,35 @@ impl AppearanceSettingsPageView {
         }
     }
 
-    fn language_dropdown_item_label(val: Language) -> &'static str {
+    fn language_dropdown_item_label(val: Language) -> String {
         match val {
-            Language::System => crate::t_static!("settings-language-system-default"),
-            Language::English => crate::t_static!("settings-language-english"),
-            Language::SimplifiedChinese => "简体中文",
-            Language::Japanese => "日本語",
-            Language::Russian => "Русский",
+            Language::System => crate::t!("settings-language-system-default"),
+            Language::English => crate::t!("settings-language-english"),
+            Language::SimplifiedChinese => "简体中文".to_owned(),
+            Language::Japanese => "日本語".to_owned(),
+            Language::Russian => "Русский".to_owned(),
         }
     }
 
-    fn app_icon_dropdown_item_label(val: AppIcon) -> &'static str {
+    fn app_icon_dropdown_item_label(val: AppIcon) -> String {
         match val {
-            AppIcon::Aurora => "Aurora",
-            AppIcon::Default => "Default",
-            AppIcon::Classic1 => "Classic 1",
-            AppIcon::Classic2 => "Classic 2",
-            AppIcon::Classic3 => "Classic 3",
-            AppIcon::Comets => "Comets",
-            AppIcon::GlassSky => "Glass Sky",
-            AppIcon::Glitch => "Glitch",
-            AppIcon::Cow => "Cow",
-            AppIcon::Glow => "Glow",
-            AppIcon::Holographic => "Holographic",
-            AppIcon::Mono => "Mono",
-            AppIcon::Neon => "Neon",
-            AppIcon::Original => "Original",
-            AppIcon::Starburst => "Starburst",
-            AppIcon::Sticker => "Sticker",
-            AppIcon::WarpOne => "Zap 1",
+            AppIcon::Aurora => crate::t!("app-ui-aurora"),
+            AppIcon::Default => crate::t!("common-default"),
+            AppIcon::Classic1 => crate::t!("app-ui-classic-1"),
+            AppIcon::Classic2 => crate::t!("app-ui-classic-2"),
+            AppIcon::Classic3 => crate::t!("app-ui-classic-3"),
+            AppIcon::Comets => crate::t!("app-ui-comets"),
+            AppIcon::GlassSky => crate::t!("app-ui-glass-sky"),
+            AppIcon::Glitch => crate::t!("app-ui-glitch"),
+            AppIcon::Cow => crate::t!("app-ui-cow"),
+            AppIcon::Glow => crate::t!("app-ui-glow"),
+            AppIcon::Holographic => crate::t!("app-ui-holographic"),
+            AppIcon::Mono => crate::t!("app-ui-mono"),
+            AppIcon::Neon => crate::t!("app-ui-neon"),
+            AppIcon::Original => crate::t!("app-ui-original"),
+            AppIcon::Starburst => crate::t!("app-ui-starburst"),
+            AppIcon::Sticker => crate::t!("app-ui-sticker"),
+            AppIcon::WarpOne => "Zap 1".to_owned(),
         }
     }
 
@@ -5216,7 +5216,13 @@ impl SettingsWidget for CursorTypeWidget {
                         self.radio_buttons_states.clone(),
                         cursor_display_types
                             .iter()
-                            .map(|x| RadioButtonItem::text(x.to_string()))
+                            .map(|cursor| {
+                                RadioButtonItem::text(match cursor {
+                                    CursorDisplayType::Bar => crate::t!("app-ui-bar"),
+                                    CursorDisplayType::Block => crate::t!("app-ui-block"),
+                                    CursorDisplayType::Underline => crate::t!("app-ui-underline"),
+                                })
+                            })
                             .collect(),
                         self.radio_state.clone(),
                         Some(cursor_display_type.value().to_index()),

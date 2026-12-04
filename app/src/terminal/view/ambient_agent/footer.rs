@@ -83,8 +83,8 @@ pub fn render_loading_footer(appearance: &Appearance) -> Box<dyn Element> {
     let border_color = blended_colors::neutral_4(theme);
 
     build_centered_footer(
-        "Agent starting up…".to_string(),
-        "You'll be able to interact with the local agent soon".to_string(),
+        crate::t!("terminal-ui-agent-starting-up").to_string(),
+        crate::t!("terminal-ui-local-agent-starting-description").to_string(),
         header_color,
         body_color,
         background,
@@ -106,7 +106,7 @@ pub fn render_error_footer(error_message: &str, appearance: &Appearance) -> Box<
     let border_color = theme.ui_error_color();
 
     build_centered_footer(
-        "Agent failed".to_string(),
+        crate::t!("terminal-ui-agent-failed").to_string(),
         error_message.to_string(),
         header_color,
         body_color,

@@ -59,8 +59,14 @@ pub(super) fn render_floating_block_snapshot(
 
     // Emitted lines formatted
     let omitted_line_count = match content.omitted_line_count {
-        Some(count) if count > 1 => Some(format!("({count} lines omitted)...")),
-        Some(count) if count == 1 => Some(format!("({count} line omitted)...")),
+        Some(count) if count > 1 => Some(crate::t!(
+            "terminal-ui-bookmark-lines-omitted",
+            count = count as i64
+        )),
+        Some(count) if count == 1 => Some(crate::t!(
+            "terminal-ui-bookmark-line-omitted",
+            count = count as i64
+        )),
         _ => None,
     };
 

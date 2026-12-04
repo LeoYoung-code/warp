@@ -49,9 +49,7 @@ impl OpenInWarpBannerState {
 /// Given an openable file, format a file-specific title for the Open in Zap banner.
 fn file_title_text(openable_path: &OpenablePath) -> String {
     match openable_path.file_type {
-        OpenableFileType::Markdown => {
-            "Did you know that Zap can directly display Markdown files?".to_string()
-        }
+        OpenableFileType::Markdown => crate::t!("terminal-ui-open-markdown-intro").to_string(),
         OpenableFileType::Code | OpenableFileType::Text => {
             cfg_if::cfg_if! {
                 if #[cfg(not(target_family = "wasm"))] {
@@ -61,13 +59,13 @@ fn file_title_text(openable_path: &OpenablePath) -> String {
 
                     match language.as_ref().map(|language| language.display_name()) {
                         Some(display_name) => {
-                            format!("Did you know that Zap can directly edit {display_name} files?")
+                            crate::t!("terminal-ui-edit-language-intro", language = display_name)
                         }
-                        None => "Did you know that Zap can directly edit code?".to_string(),
+                        None => crate::t!("terminal-ui-edit-code-intro").to_string(),
                     }
                 } else {
                     // The `languages` crate is not available on WASM, so use a fallback message.
-                    "Did you know that Zap can directly edit code?".to_string()
+                    crate::t!("terminal-ui-edit-code-intro").to_string()
                 }
             }
         }
@@ -80,8 +78,8 @@ pub fn render_open_in_warp_banner(
     appearance: &Appearance,
 ) -> Box<dyn Element> {
     let button_text = match state.target.file_type {
-        OpenableFileType::Markdown => "View in Zap",
-        OpenableFileType::Code | OpenableFileType::Text => "Edit in Zap",
+        OpenableFileType::Markdown => crate::t!("terminal-ui-view-in-zap"),
+        OpenableFileType::Code | OpenableFileType::Text => crate::t!("terminal-ui-edit-in-zap"),
     };
 
     let open_button = InlineBannerTextButton {

@@ -71,8 +71,6 @@ const ESC_BADGE_CORNER_RADIUS: Radius = Radius::Pixels(3.);
 const CLOSE_ICON_SIZE: f32 = 14.;
 /// Font size for inline validation error messages.
 /// Error shown when the user-entered worktree branch name contains invalid characters.
-const INVALID_BRANCH_NAME_ERROR: &str =
-    "Name can only contain letters, numbers, hyphens, and underscores";
 
 /// Returns `true` if `name` is a valid worktree branch name.
 ///
@@ -86,7 +84,7 @@ fn is_valid_worktree_branch_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Body view for the "New worktree" modal.
+/// Body view for the crate::t!("app-ui-new-worktree") modal.
 ///
 /// Renders a repo picker, branch picker, auto-generate checkbox, and
 /// Cancel / Open footer. The workspace wraps this in a `Modal<NewWorktreeModal>`.
@@ -322,7 +320,7 @@ impl View for NewWorktreeModal {
         // ── Header (custom — Modal wrapper has no title) ────────────────
         let header = {
             let title = Text::new_inline(
-                "New worktree".to_string(),
+                crate::t!("app-ui-new-worktree").to_string(),
                 appearance.ui_font_family(),
                 appearance.ui_font_heading_3(),
             )
@@ -404,14 +402,20 @@ impl View for NewWorktreeModal {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch);
 
         // Repo picker
-        body.add_child(Self::render_section_label("Select repository", appearance));
+        body.add_child(Self::render_section_label(
+            &crate::t!("app-ui-select-repository"),
+            appearance,
+        ));
         body.add_child(ChildView::new(&self.repo_picker).finish());
 
         // Branch picker (with gap)
         body.add_child(
-            Container::new(Self::render_section_label("Select branch", appearance))
-                .with_margin_top(SECTION_GAP)
-                .finish(),
+            Container::new(Self::render_section_label(
+                &crate::t!("app-ui-select-branch"),
+                appearance,
+            ))
+            .with_margin_top(SECTION_GAP)
+            .finish(),
         );
         body.add_child(ChildView::new(&self.branch_picker).finish());
 
@@ -461,7 +465,7 @@ impl View for NewWorktreeModal {
             .with_child(checkbox_element)
             .with_child(
                 Text::new_inline(
-                    "Autogenerate worktree branch name".to_string(),
+                    crate::t!("app-ui-autogenerate-worktree-branch-name").to_string(),
                     appearance.ui_font_family(),
                     appearance.ui_font_size(),
                 )
@@ -480,7 +484,7 @@ impl View for NewWorktreeModal {
         if !self.autogenerate_branch_name {
             body.add_child(
                 Container::new(Self::render_section_label(
-                    "Worktree branch name",
+                    &crate::t!("app-ui-worktree-branch-name"),
                     appearance,
                 ))
                 .with_margin_top(SECTION_GAP)
@@ -492,7 +496,7 @@ impl View for NewWorktreeModal {
                 body.add_child(
                     Container::new(
                         Text::new_inline(
-                            INVALID_BRANCH_NAME_ERROR.to_string(),
+                            crate::t!("app-ui-name-can-only-contain-letters-numbers-hyphens-and-underscores").to_string(),
                             appearance.ui_font_family(),
                             appearance.ui_font_body(),
                         )

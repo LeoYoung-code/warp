@@ -338,7 +338,7 @@ impl ResourceCenterView {
                 if FeatureFlag::AvatarInTabBar.is_enabled() {
                     String::new()
                 } else {
-                    "Zap Essentials".to_string()
+                    crate::t!("app-ui-zap-essentials").to_string()
                 }
             }
         };

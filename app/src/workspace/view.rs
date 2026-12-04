@@ -548,7 +548,6 @@ const NEW_SESSION_SIDECAR_SEARCH_BOX_HORIZONTAL_PADDING: f32 = 12.;
 const NEW_SESSION_SIDECAR_SEARCH_BOX_VERTICAL_PADDING: f32 = 6.;
 const NEW_SESSION_SIDECAR_FOOTER_HORIZONTAL_PADDING: f32 = 16.;
 const NEW_SESSION_SIDECAR_FOOTER_VERTICAL_PADDING: f32 = 8.;
-const SESSION_CONFIG_TAB_CONFIG_CHIP_TEXT: &str = "Access your tab configs here.";
 const SESSION_CONFIG_TAB_CONFIG_CHIP_WIDTH: f32 = 206.;
 const SHOW_SETTINGS_KEYBINDING_NAME: &str = "workspace:show_settings";
 pub const TOGGLE_COMMAND_PALETTE_KEYBINDING_NAME: &str = "workspace:toggle_command_palette";
@@ -1862,7 +1861,10 @@ impl Workspace {
                     log::warn!("Failed to remove tab config file: {e:?}");
                     self.toast_stack.update(ctx, |toast_stack, ctx| {
                         toast_stack.add_ephemeral_toast(
-                            DismissibleToast::error(format!("Failed to remove tab config: {e}")),
+                            DismissibleToast::error(crate::t!(
+                                "app-ui-tab-config-remove-error",
+                                error = e.to_string()
+                            )),
                             ctx,
                         );
                     });
@@ -2232,7 +2234,7 @@ impl Workspace {
         .finish();
 
         let text = Text::new_inline(
-            SESSION_CONFIG_TAB_CONFIG_CHIP_TEXT.to_string(),
+            crate::t!("app-ui-access-your-tab-configs-here").to_string(),
             appearance.ui_font_family(),
             12.,
         )
@@ -3732,7 +3734,7 @@ impl Workspace {
     fn show_local_conversation_not_found_toast(&mut self, ctx: &mut ViewContext<Self>) {
         self.toast_stack.update(ctx, |view, ctx| {
             let new_toast = DismissibleToast::error(
-                "Conversation is not available in local Zap history.".to_string(),
+                crate::t!("app-ui-conversation-is-not-available-in-local-zap-history").to_string(),
             );
             view.add_ephemeral_toast(new_toast, ctx);
         });
@@ -4733,7 +4735,7 @@ impl Workspace {
                     .unwrap_or_else(|| {
                         let title = configuration.title().trim();
                         if title.is_empty() {
-                            "Untitled pane".to_string()
+                            crate::t!("app-ui-untitled-pane").to_string()
                         } else {
                             title.to_string()
                         }
@@ -5646,7 +5648,7 @@ impl Workspace {
                                 // cleared on submit alongside any other placeholder text.
                                 editor.set_placeholder_text_with_prefix(
                                     "/feedback ",
-                                    "Describe what's broken, confusing, or missing...",
+                                    crate::t!("app-ui-describe-what-s-broken-confusing-or-missing"),
                                     editor_ctx,
                                 );
                             });
@@ -5671,7 +5673,8 @@ impl Workspace {
                     ctx.open_file_path_in_explorer(&path);
                 }
                 Ok(Err(err)) => {
-                    let error_message = format!("Failed to create log bundle: {err}");
+                    let error_message =
+                        crate::t!("app-ui-log-bundle-error", error = err.to_string());
                     log::error!("{error_message}");
                     me.toast_stack.update(ctx, |toast_stack, ctx| {
                         let toast = DismissibleToast::error(error_message);
@@ -5679,7 +5682,8 @@ impl Workspace {
                     });
                 }
                 Err(err) => {
-                    let error_message = format!("Failed to create log bundle: {err}");
+                    let error_message =
+                        crate::t!("app-ui-log-bundle-error", error = err.to_string());
                     log::error!("{error_message}");
                     me.toast_stack.update(ctx, |toast_stack, ctx| {
                         let toast = DismissibleToast::error(error_message);
@@ -6419,13 +6423,13 @@ impl Workspace {
         let pane_name_target = match target {
             VerticalTabsPaneContextMenuTarget::ClickedPane(locator) => PaneNameMenuTarget {
                 locator,
-                rename_label: "Rename pane",
-                reset_label: "Reset pane name",
+                rename_label: crate::t!("app-ui-rename-pane"),
+                reset_label: crate::t!("app-ui-reset-pane-name"),
             },
             VerticalTabsPaneContextMenuTarget::ActivePane(locator) => PaneNameMenuTarget {
                 locator,
-                rename_label: "Rename active pane",
-                reset_label: "Reset active pane name",
+                rename_label: crate::t!("app-ui-rename-active-pane"),
+                reset_label: crate::t!("app-ui-reset-active-pane-name"),
             },
         };
         let menu_items = tab.menu_items_with_pane_name_target(
@@ -6455,21 +6459,30 @@ impl Workspace {
         if FeatureFlag::Autoupdate.is_enabled() && ChannelState::show_autoupdate_menu_items() {
             if let Some(version) = ChannelState::app_version() {
                 menu_items.push(
-                    MenuItemFields::new(format!("Current version is {version}"))
-                        .with_disabled(true)
-                        .into_item(),
+                    MenuItemFields::new(crate::t!(
+                        "app-ui-current-version",
+                        version = version.to_string()
+                    ))
+                    .with_disabled(true)
+                    .into_item(),
                 );
                 match autoupdate::get_update_state(ctx) {
                     AutoupdateStage::UpdateReady { new_version, .. }
                     | AutoupdateStage::UpdatedPendingRestart { new_version } => menu_items.push(
-                        MenuItemFields::new(format!("Install update ({})", new_version.version))
-                            .with_on_select_action(WorkspaceAction::ApplyUpdate)
-                            .into_item(),
+                        MenuItemFields::new(crate::t!(
+                            "app-ui-install-version",
+                            version = new_version.version.to_string()
+                        ))
+                        .with_on_select_action(WorkspaceAction::ApplyUpdate)
+                        .into_item(),
                     ),
                     AutoupdateStage::Updating { new_version, .. } => menu_items.push(
-                        MenuItemFields::new(format!("Updating to ({})", new_version.version))
-                            .with_disabled(true)
-                            .into_item(),
+                        MenuItemFields::new(crate::t!(
+                            "workspace-updating-to-version",
+                            version = new_version.version.to_string()
+                        ))
+                        .with_disabled(true)
+                        .into_item(),
                     ),
                     AutoupdateStage::UnableToUpdateToNewVersion { .. } => menu_items.push(
                         MenuItemFields::new(crate::t!("workspace-menu-update-warp-manually"))
@@ -7487,31 +7500,32 @@ impl Workspace {
     /// Install the Zap CLI by creating a symlink in /usr/local/bin
     #[cfg(target_os = "macos")]
     fn install_cli(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.spawn(async { cli_install::install_cli() }, |view, result, ctx| {
-            match result {
+        ctx.spawn(
+            async { cli_install::install_cli() },
+            |view, result, ctx| match result {
                 Ok(_) => {
                     let command_name = ChannelState::channel().cli_command_name();
-                    let message = format!("Successfully installed the Oz CLI! You can now run '{command_name}' from the command line.");
+                    let message =
+                        crate::t!("app-ui-oz-installed", command = command_name.to_string());
                     view.toast_stack.update(ctx, |toast_stack, ctx| {
-                        let toast = DismissibleToast::success(message.to_string())
-                            .with_link(
-                                ToastLink::new(crate::t!("common-learn-more")).with_href(
-                                    "".to_string(),
-                                ),
-                            );
+                        let toast = DismissibleToast::success(message.to_string()).with_link(
+                            ToastLink::new(crate::t!("common-learn-more"))
+                                .with_href("".to_string()),
+                        );
                         toast_stack.add_ephemeral_toast(toast, ctx);
                     });
                 }
                 Err(error) => {
-                    let error_message = format!("Failed to install Oz command: {error}");
+                    let error_message =
+                        crate::t!("app-ui-oz-install-error", error = error.to_string());
                     log::error!("{error_message}");
                     view.toast_stack.update(ctx, |toast_stack, ctx| {
                         let toast = DismissibleToast::error(error_message);
                         toast_stack.add_persistent_toast(toast, ctx);
                     });
                 }
-            }
-        });
+            },
+        );
     }
 
     /// Uninstall the Zap CLI by removing the symlink from /usr/local/bin
@@ -7521,14 +7535,15 @@ impl Workspace {
             async { cli_install::uninstall_cli() },
             |view, result, ctx| match result {
                 Ok(_) => {
-                    let message = "Successfully uninstalled the Oz command.";
+                    let message = crate::t!("app-ui-successfully-uninstalled-the-oz-command");
                     view.toast_stack.update(ctx, |toast_stack, ctx| {
                         let toast = DismissibleToast::success(message.to_string());
                         toast_stack.add_ephemeral_toast(toast, ctx);
                     });
                 }
                 Err(error) => {
-                    let error_message = format!("Failed to uninstall Oz command: {error}");
+                    let error_message =
+                        crate::t!("app-ui-oz-uninstall-error", error = error.to_string());
                     log::error!("{error_message}");
                     view.toast_stack.update(ctx, |toast_stack, ctx| {
                         let toast = DismissibleToast::error(error_message);
@@ -8973,12 +8988,20 @@ impl Workspace {
             .unwrap_or_else(|| repo.to_string());
         let config_name = match worktree_branch_name {
             Some(name) if !name.is_empty() => {
-                format!("New worktree: {repo_display_name}, {name}")
+                crate::t!(
+                    "app-ui-new-worktree-name",
+                    repo = repo_display_name.to_string(),
+                    name = name.to_string()
+                )
             }
             _ if !base_branch.is_empty() => {
-                format!("New worktree: {repo_display_name}, {base_branch}")
+                crate::t!(
+                    "app-ui-new-worktree-branch",
+                    repo = repo_display_name.to_string(),
+                    branch = base_branch.to_string()
+                )
             }
-            _ => format!("New worktree: {repo_display_name}"),
+            _ => crate::t!("app-ui-new-worktree", repo = repo_display_name.to_string()),
         };
 
         let filename_hint = if let Some(name) = worktree_branch_name {
@@ -10672,7 +10695,7 @@ impl Workspace {
         self.add_tab_with_pane_layout(
             Default::default(),
             Arc::new(HashMap::new()),
-            Some("Install Update".to_owned()),
+            Some(crate::t!("app-ui-install-update").to_owned()),
             ctx,
         );
 
@@ -14341,7 +14364,10 @@ impl Workspace {
                                     self.toast_stack.update(ctx, |view, ctx| {
                                         view.add_ephemeral_toast(
                                             DismissibleToast::error(
-                                                "This workflow is no longer available.".to_string(),
+                                                crate::t!(
+                                                    "app-ui-this-workflow-is-no-longer-available"
+                                                )
+                                                .to_string(),
                                             ),
                                             ctx,
                                         );
@@ -14605,7 +14631,7 @@ impl Workspace {
                                     DismissibleToast::error(message)
                                         .with_link(
                                             ToastLink::new(
-                                                "Check out the latest version and try again."
+                                                crate::t!("app-ui-check-out-the-latest-version-and-try-again")
                                                     .to_string(),
                                             )
                                             .with_onclick_action(
@@ -14619,7 +14645,7 @@ impl Workspace {
                                     DismissibleToast::error(message)
                                         .with_link(
                                             ToastLink::new(
-                                                "Check out the latest version and try again."
+                                                crate::t!("app-ui-check-out-the-latest-version-and-try-again")
                                                     .to_string(),
                                             )
                                             .with_onclick_action(
@@ -15222,7 +15248,7 @@ impl Workspace {
                 let command = code.trim().to_string();
                 let args_state =
                     ArgumentsState::for_command_workflow(&Default::default(), command.clone());
-                let workflow = Workflow::new("Command from Zap AI", command)
+                let workflow = Workflow::new(crate::t!("app-ui-command-from-zap-ai"), command)
                     .with_arguments(args_state.arguments);
                 self.run_workflow_in_active_input(
                     &WorkflowType::AIGenerated {
@@ -15737,7 +15763,8 @@ impl Workspace {
         let body = appearance
             .ui_builder()
             .wrappable_text(
-                "Ask Zap AI to explain errors, suggest commands or write scripts.".to_owned(),
+                crate::t!("app-ui-ask-zap-ai-to-explain-errors-suggest-commands-or-write-scripts")
+                    .to_owned(),
                 true,
             )
             .with_style(UiComponentStyles {
@@ -17537,7 +17564,7 @@ impl Workspace {
             AISettings::as_ref(app)
                 .is_any_ai_enabled(app)
                 .then(|| WorkspaceBannerButtonDetails {
-                    text: "Fix with Oz".to_owned(),
+                    text: crate::t!("settings-footer-alert-fix-with-oz").to_owned(),
                     action: WorkspaceAction::FixSettingsWithOz {
                         error_description: error.to_string(),
                     },
@@ -18772,7 +18799,7 @@ impl Workspace {
             // Many users' browser settings will block Local Network Access so this will end up redirecting to download page,
             // even if they have the app installed.
             let toast_message = format!(
-                "Have Zap installed but redirecting to download page?\nEnable Local Network Access for the Zap web launcher in your browser."
+                crate::t!("app-ui-have-zap-installed-but-redirecting-to-download-page-enable-local-network-acc")
             );
             self.toast_stack.update(ctx, |toast_stack, ctx| {
                 toast_stack.add_persistent_toast(DismissibleToast::default(toast_message), ctx)
@@ -19811,7 +19838,7 @@ impl TypedActionView for Workspace {
             }
             RunAISuggestedCommand(code) => {
                 let command = code.trim().to_string();
-                let workflow = Workflow::new("Command from Oz", command);
+                let workflow = Workflow::new(crate::t!("app-ui-command-from-oz"), command);
                 self.run_workflow_in_active_input(
                     &WorkflowType::AIGenerated {
                         workflow,
@@ -20248,7 +20275,7 @@ impl TypedActionView for Workspace {
                         let entry = format!("file://{}", plugin_path.display());
                         set_opencode_warp_plugin(&entry)
                     }
-                    None => "Failed to determine home directory".to_string(),
+                    None => crate::t!("app-ui-failed-to-determine-home-directory").to_string(),
                 };
                 self.toast_stack.update(ctx, |view, ctx| {
                     view.add_ephemeral_toast(DismissibleToast::default(message), ctx);
@@ -20305,20 +20332,20 @@ impl TypedActionView for Workspace {
                                     );
                                 }
 
-                                format!("Process sample saved to {output_path}")
+                                crate::t!("app-ui-process-sample-saved", path = output_path.to_string())
                             }
                             Ok(Ok(output)) => {
                                 let stderr = String::from_utf8_lossy(&output.stderr);
                                 log::error!("sample command failed ({}): {stderr}", output.status);
-                                "Failed to sample process (check logs)".to_string()
+                                crate::t!("app-ui-failed-to-sample-process-check-logs").to_string()
                             }
                             Ok(Err(io_err)) => {
                                 log::error!("Failed to run sample command: {io_err}");
-                                "Failed to sample process (check logs)".to_string()
+                                crate::t!("app-ui-failed-to-sample-process-check-logs").to_string()
                             }
                             Err(join_err) => {
                                 log::error!("Sample task panicked: {join_err}");
-                                "Failed to sample process (check logs)".to_string()
+                                crate::t!("app-ui-failed-to-sample-process-check-logs").to_string()
                             }
                         };
                         me.toast_stack.update(ctx, |view, ctx| {
@@ -22646,7 +22673,7 @@ fn compute_default_panel_widths(
 #[cfg(debug_assertions)]
 fn set_opencode_warp_plugin(new_entry: &str) -> String {
     let Some(home) = dirs::home_dir() else {
-        return "Failed to determine home directory".to_string();
+        return crate::t!("app-ui-failed-to-determine-home-directory").to_string();
     };
 
     let config_dir = home.join(".config/opencode");
@@ -22656,9 +22683,9 @@ fn set_opencode_warp_plugin(new_entry: &str) -> String {
         match std::fs::read_to_string(&config_path) {
             Ok(contents) => match serde_json::from_str(&contents) {
                 Ok(val) => val,
-                Err(e) => return format!("Failed to parse opencode.json: {e}"),
+                Err(e) => return crate::t!("app-ui-opencode-parse-error", error = e.to_string()),
             },
-            Err(e) => return format!("Failed to read opencode.json: {e}"),
+            Err(e) => return crate::t!("app-ui-opencode-read-error", error = e.to_string()),
         }
     } else {
         serde_json::json!({
@@ -22673,7 +22700,8 @@ fn set_opencode_warp_plugin(new_entry: &str) -> String {
     });
 
     let Some(plugins) = plugins else {
-        return "opencode.json has unexpected structure (plugin is not an array)".to_string();
+        return crate::t!("app-ui-opencode-json-has-unexpected-structure-plugin-is-not-an-array")
+            .to_string();
     };
 
     // Remove any existing opencode-warp entries
@@ -22685,14 +22713,14 @@ fn set_opencode_warp_plugin(new_entry: &str) -> String {
     plugins.push(serde_json::Value::String(new_entry.to_string()));
 
     if let Err(e) = std::fs::create_dir_all(&config_dir) {
-        return format!("Failed to create config directory: {e}");
+        return crate::t!("app-ui-config-directory-error", error = e.to_string());
     }
 
     match serde_json::to_string_pretty(&config) {
         Ok(json_str) => match std::fs::write(&config_path, format!("{json_str}\n")) {
-            Ok(()) => format!("OpenCode plugin set to: {new_entry}"),
-            Err(e) => format!("Failed to write opencode.json: {e}"),
+            Ok(()) => crate::t!("app-ui-opencode-plugin-set", entry = new_entry.to_string()),
+            Err(e) => crate::t!("app-ui-opencode-write-error", error = e.to_string()),
         },
-        Err(e) => format!("Failed to serialize opencode.json: {e}"),
+        Err(e) => crate::t!("app-ui-opencode-serialize-error", error = e.to_string()),
     }
 }

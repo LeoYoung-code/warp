@@ -43,11 +43,13 @@ pub enum ActionPermission {
 }
 
 impl ActionPermission {
-    pub fn description(&self) -> &'static str {
+    pub fn description(&self) -> String {
         match self {
-            ActionPermission::AgentDecides | ActionPermission::Unknown => "The Agent chooses the safest path: acting on its own when confident, and asking for approval when uncertain.",
-            ActionPermission::AlwaysAllow => "Give the Agent full autonomy  — no manual approval ever required.",
-            ActionPermission::AlwaysAsk => "Require explicit approval before the Agent takes any action.",
+            ActionPermission::AgentDecides | ActionPermission::Unknown => {
+                crate::t!("ai-ui-permission-agent-decides")
+            }
+            ActionPermission::AlwaysAllow => crate::t!("ai-ui-permission-always-allow"),
+            ActionPermission::AlwaysAsk => crate::t!("ai-ui-permission-always-ask"),
         }
     }
 
@@ -75,13 +77,13 @@ pub enum WriteToPtyPermission {
 }
 
 impl WriteToPtyPermission {
-    pub fn description(&self) -> &'static str {
+    pub fn description(&self) -> String {
         match self {
             WriteToPtyPermission::AlwaysAllow => ActionPermission::AlwaysAllow.description(),
             WriteToPtyPermission::AskOnFirstWrite => {
-                "The agent will ask for permission the first time it needs to interact with a running command. After that, it will continue automatically for the rest of that command."
+                crate::t!("ai-ui-permission-pty-first-write")
             }
-            WriteToPtyPermission::AlwaysAsk => "The agent will always ask for permission to interact with a running command.",
+            WriteToPtyPermission::AlwaysAsk => crate::t!("ai-ui-permission-pty-always-ask"),
             WriteToPtyPermission::Unknown => ActionPermission::Unknown.description(),
         }
     }
@@ -104,18 +106,18 @@ pub enum ComputerUsePermission {
 }
 
 impl ComputerUsePermission {
-    pub fn description(&self) -> &'static str {
+    pub fn description(&self) -> String {
         match self {
             ComputerUsePermission::Never => {
-                "Computer use tools are disabled and will not be available to the Agent."
+                crate::t!("ai-ui-permission-computer-use-disabled")
             }
             ComputerUsePermission::AlwaysAsk => {
-                "Require explicit approval before the Agent uses computer use tools."
+                crate::t!("ai-ui-permission-computer-use-always-ask")
             }
             ComputerUsePermission::AlwaysAllow => {
-                "Give the Agent full autonomy to use computer use tools without approval."
+                crate::t!("ai-ui-permission-computer-use-always-allow")
             }
-            ComputerUsePermission::Unknown => "Unknown setting.",
+            ComputerUsePermission::Unknown => crate::t!("ai-ui-permission-unknown"),
         }
     }
 
@@ -145,17 +147,17 @@ pub enum AskUserQuestionPermission {
 }
 
 impl AskUserQuestionPermission {
-    pub fn description(&self) -> &'static str {
+    pub fn description(&self) -> String {
         match self {
             AskUserQuestionPermission::AskExceptInAutoApprove
             | AskUserQuestionPermission::Unknown => {
-                "The Agent may ask a question and will pause for your response, even when auto-approve is on (auto-approve only applies to shell/edit tools)."
+                crate::t!("ai-ui-permission-questions-except-auto-approve")
             }
             AskUserQuestionPermission::Never => {
-                "The Agent will not ask questions and will continue with its best judgment."
+                crate::t!("ai-ui-permission-questions-never")
             }
             AskUserQuestionPermission::AlwaysAsk => {
-                "The Agent may ask a question and will pause for your response even when auto-approve is on."
+                crate::t!("ai-ui-permission-questions-always")
             }
         }
     }
@@ -412,9 +414,9 @@ impl StringModel for AIExecutionProfile {
     fn display_name(&self) -> String {
         // Handles case where default profile was previously created and named "Untitled"
         if self.is_default_profile {
-            "Default".to_string()
+            crate::t!("common-default")
         } else if self.name.trim().is_empty() {
-            "Untitled".to_string()
+            crate::t!("common-untitled")
         } else {
             self.name.clone()
         }

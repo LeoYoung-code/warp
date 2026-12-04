@@ -812,7 +812,7 @@ impl NotebookView {
                 ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                     toast_stack.add_ephemeral_toast(
                         DismissibleToast::error(
-                            "This notebook cannot be saved because its content contains secrets"
+                            crate::t!("app-ui-this-notebook-cannot-be-saved-because-its-content-contains-secrets")
                                 .to_string(),
                         ),
                         window_id,
@@ -1737,7 +1737,7 @@ impl NotebookView {
                 ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                     toast_stack.add_ephemeral_toast(
                         DismissibleToast::error(
-                            "This notebook cannot be saved because its title contains secrets"
+                            crate::t!("app-ui-this-notebook-cannot-be-saved-because-its-title-contains-secrets")
                                 .to_string(),
                         ),
                         window_id,

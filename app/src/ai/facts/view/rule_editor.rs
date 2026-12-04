@@ -251,9 +251,9 @@ impl RuleEditorView {
 
     fn render_header(&self, appearance: &Appearance) -> Box<dyn Element> {
         let title = if self.ai_fact.is_none() {
-            "Add Rule"
+            crate::t!("ai-ui-add-rule")
         } else {
-            "Edit Rule"
+            crate::t!("ai-ui-edit-rule")
         };
         Container::new(
             Flex::row()

@@ -13,14 +13,23 @@ impl StoredObjectToastMessage {
         success_type: &OperationSuccessType,
         app: &AppContext,
     ) -> Option<String> {
-        let object_name = object.model_type_name().to_owned();
+        let object_name = match object.model_type_name() {
+            "Workflow" => crate::t!("drive-workflow"),
+            "Prompt" => crate::t!("drive-prompt"),
+            "Notebook" => crate::t!("drive-notebook"),
+            "Plan" => crate::t!("vertical-tabs-pane-kind-plan"),
+            "Folder" => crate::t!("drive-folder"),
+            "Environment variables" => crate::t!("drive-environment-variables"),
+            "Rule" => crate::t!("common-rule"),
+            name => name.to_owned(),
+        };
         let object_name_lowercase = object_name.to_ascii_lowercase();
 
         match (object.object_type(), operation, success_type) {
             // We should only show toasts for creates initiated by the user, not by the system
             (_, ObjectOperation::Create { initiated_by: InitiatedBy::User }, OperationSuccessType::Success) => {
                 let containing_object_name = object.containing_object_name(app);
-                Some(format!("{object_name} saved to {containing_object_name}"))
+                Some(crate::t!("app-ui-object-name-saved-to-containing-object-name", object_name = object_name.as_str(), containing_object_name = containing_object_name.as_str()))
             }
             // notebooks intentionally do not have an update message, as they are updated
             // as the user types and so toasts would be VERY noisy
@@ -30,69 +39,69 @@ impl StoredObjectToastMessage {
                 OperationSuccessType::Success,
             ) => None,
             (_, ObjectOperation::Update, OperationSuccessType::Success) => {
-                Some(format!("{object_name} updated"))
+                Some(crate::t!("app-ui-object-name-updated", object_name = object_name.as_str()))
             }
             (_, ObjectOperation::MoveToFolder, OperationSuccessType::Success) | (_, ObjectOperation::MoveToDrive, OperationSuccessType::Success) => {
                 let containing_object_name = object.containing_object_name(app);
-                Some(format!("{object_name} moved to {containing_object_name}"))
+                Some(crate::t!("app-ui-object-name-moved-to-containing-object-name", object_name = object_name.as_str(), containing_object_name = containing_object_name.as_str()))
             }
             (_, ObjectOperation::Trash, OperationSuccessType::Success) => {
-                Some(format!("{object_name} trashed"))
+                Some(crate::t!("app-ui-object-name-trashed", object_name = object_name.as_str()))
             }
             (_, ObjectOperation::Untrash, OperationSuccessType::Success) => {
-                Some(format!("{object_name} restored"))
+                Some(crate::t!("app-ui-object-name-restored", object_name = object_name.as_str()))
             }
             (_, ObjectOperation::Leave, OperationSuccessType::Success) => {
-                Some(format!("Left {object_name}"))
+                Some(crate::t!("app-ui-left-object-name", object_name = object_name.as_str()))
             }
             (_, ObjectOperation::Create { initiated_by: InitiatedBy::User }, OperationSuccessType::Failure) => {
-                Some(format!("Failed to create {object_name_lowercase}"))
+                Some(crate::t!("app-ui-failed-to-create-object-name", object_name = object_name_lowercase.as_str()))
             }
             (_, ObjectOperation::Create { initiated_by: InitiatedBy::User }, OperationSuccessType::Denied(message)) => {
                 Some(message.to_string())
             }
             (_, ObjectOperation::Update, OperationSuccessType::Failure) => {
-                Some(format!("Failed to update {object_name_lowercase}"))
+                Some(crate::t!("app-ui-failed-to-update-object-name", object_name = object_name_lowercase.as_str()))
             }
             (_, ObjectOperation::MoveToFolder, OperationSuccessType::Failure) | (_, ObjectOperation::MoveToDrive, OperationSuccessType::Failure) => {
-                Some(format!("Failed to move {object_name_lowercase}"))
+                Some(crate::t!("app-ui-failed-to-move-object-name", object_name = object_name_lowercase.as_str()))
             }
             (_, ObjectOperation::Trash, OperationSuccessType::Failure) => {
-                Some(format!("Failed to trash {object_name_lowercase}"))
+                Some(crate::t!("app-ui-failed-to-trash-object-name", object_name = object_name_lowercase.as_str()))
             }
             (_, ObjectOperation::Untrash, OperationSuccessType::Failure) => {
-                Some(format!("Failed to restore {object_name_lowercase}"))
+                Some(crate::t!("app-ui-failed-to-restore-object-name", object_name = object_name_lowercase.as_str()))
             }
             // We should only show deletion failure toasts for user-initiated deletions.
             (_, ObjectOperation::Delete { initiated_by: InitiatedBy::User }, OperationSuccessType::Failure) => {
-                Some(format!("Failed to delete {object_name_lowercase}"))
+                Some(crate::t!("app-ui-failed-to-delete-object-name", object_name = object_name_lowercase.as_str()))
             }
             (_, ObjectOperation::Leave, OperationSuccessType::Failure) => {
-                Some(format!("Failed to leave {object_name}"))
+                Some(crate::t!("app-ui-failed-to-leave-object-name", object_name = object_name.as_str()))
             }
             (
                 ObjectType::Workflow,
                 ObjectOperation::Update,
                 OperationSuccessType::Rejection,
             ) => {
-                Some("This workflow could not be saved because changes were made while you were editing.".to_string())
+                Some(crate::t!("app-ui-this-workflow-could-not-be-saved-because-changes-were-made-while-you-were-ed").to_string())
             }
             (
                 ObjectType::GenericStringObject(GenericStringObjectFormat::Json(JsonObjectType::EnvVarCollection)),
                 ObjectOperation::Update,
                 OperationSuccessType::Rejection,
             ) => {
-                Some("Environment variables could not be saved because changes were made while you were editing.".to_string())
+                Some(crate::t!("app-ui-environment-variables-could-not-be-saved-because-changes-were-made-while-you").to_string())
             }
             (
                 ObjectType::GenericStringObject(GenericStringObjectFormat::Json(JsonObjectType::AIFact)),
                 ObjectOperation::Update,
                 OperationSuccessType::Rejection,
             ) => {
-                Some("Rule could not be saved because changes were made while you were editing.".to_string())
+                Some(crate::t!("app-ui-rule-could-not-be-saved-because-changes-were-made-while-you-were-editing").to_string())
             }
             (_, ObjectOperation::TakeEditAccess, OperationSuccessType::Failure) => {
-                Some(format!("Failed to start editing {object_name_lowercase}"))
+                Some(crate::t!("app-ui-failed-to-start-editing-object-name", object_name = object_name_lowercase.as_str()))
             }
             _ => None,
         }
@@ -103,12 +112,7 @@ impl StoredObjectToastMessage {
         operation: &ObjectOperation,
         success_type: &OperationSuccessType,
     ) -> Option<String> {
-        let count_objects_message = match num_objects {
-            1 => "1 object".to_string(),
-            n => {
-                format!("{n} objects")
-            }
-        };
+        let count_objects_message = crate::t!("app-ui-object-count", count = num_objects);
         match (operation, success_type) {
             // We should only show deletion failure toasts for user-initiated deletions.
             (
@@ -116,15 +120,19 @@ impl StoredObjectToastMessage {
                     initiated_by: InitiatedBy::User,
                 },
                 OperationSuccessType::Success,
-            ) => Some(format!("{count_objects_message} deleted forever")),
-            (ObjectOperation::EmptyTrash, OperationSuccessType::Success) => Some(format!(
-                "Trash emptied: {count_objects_message} deleted forever"
+            ) => Some(crate::t!(
+                "app-ui-objects-deleted-forever",
+                objects = count_objects_message.as_str()
+            )),
+            (ObjectOperation::EmptyTrash, OperationSuccessType::Success) => Some(crate::t!(
+                "app-ui-trash-emptied-objects-deleted-forever",
+                objects = count_objects_message.as_str()
             )),
             (ObjectOperation::EmptyTrash, OperationSuccessType::Failure) => {
-                Some("Failed to empty trash".to_string())
+                Some(crate::t!("app-ui-failed-to-empty-trash").to_string())
             }
             (ObjectOperation::EmptyTrash, OperationSuccessType::Rejection) => {
-                Some("No objects in trash to empty".to_string())
+                Some(crate::t!("app-ui-no-objects-in-trash-to-empty").to_string())
             }
             _ => None,
         }

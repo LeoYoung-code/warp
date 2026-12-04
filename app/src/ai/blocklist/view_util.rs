@@ -156,12 +156,12 @@ pub fn format_credits(credits: f32) -> String {
     if credits.fract() < 0.1 {
         let whole = credits.trunc() as i32;
         if whole == 1 {
-            format!("{whole} credit")
+            crate::t!("ai-ui-credit-count-single", count = whole)
         } else {
-            format!("{whole} credits")
+            crate::t!("ai-ui-credit-count-plural", count = whole)
         }
     } else {
-        format!("{credits:.1} credits")
+        crate::t!("ai-ui-credit-count-plural", count = format!("{credits:.1}"))
     }
 }
 

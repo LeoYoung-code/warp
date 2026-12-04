@@ -260,9 +260,9 @@ impl PlanAndTodoListView {
                 chip_content.finish(),
                 self.plan_button_mouse_state.clone(),
                 if is_agent_unaware_of_plan_edits {
-                    "Agent is unaware of recent plan edits".to_string()
+                    crate::t!("ai-ui-plan-edits-not-sent")
                 } else {
-                    "View plan".to_string()
+                    crate::t!("ai-ui-view-plan")
                 },
                 corner_radius,
                 appearance,
@@ -417,7 +417,7 @@ impl PlanAndTodoListView {
             .render_chip_button(
                 content,
                 self.todo_button_mouse_state.clone(),
-                "View todo list".to_string(),
+                crate::t!("ai-ui-view-todos"),
                 corner_radius,
                 appearance,
             )

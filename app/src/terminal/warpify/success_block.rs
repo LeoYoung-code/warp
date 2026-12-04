@@ -113,21 +113,21 @@ impl WarpifySuccessBlock {
                 })
             })
         };
-        let auto_warpify_snippet = auto_warpify_snippet.map(|(output_grid, can_write_to_rc)| {
-            AutoWarpifySnippet {
+        let auto_warpify_snippet =
+            auto_warpify_snippet.map(|(output_grid, can_write_to_rc)| AutoWarpifySnippet {
                 description: (if !output_grid.is_empty() {
-                    "Run the following to automatically Warpify in the future:"
+                    crate::t!("terminal-ui-auto-warpify-command-description")
                 } else {
-                    "In remote subshells, Zap runs commands in the background to power completions, syntax highlighting, and other features."
-                }).into(),
+                    crate::t!("terminal-ui-remote-subshell-description")
+                })
+                .into(),
                 output_grid: output_grid.into(),
                 selection_handle: Default::default(),
                 selected_text: Default::default(),
                 code_snippet_handles: Default::default(),
                 shell_type: shell.shell_type(),
                 can_write_to_rc,
-            }
-        });
+            });
 
         Self {
             source,
@@ -156,7 +156,7 @@ impl WarpifySuccessBlock {
 
     pub fn render_title_ui(&self, theme: &WarpTheme, appearance: &Appearance) -> Box<dyn Element> {
         let header_contents = render::build_header_row(
-            "Session Warpified",
+            crate::t!("terminal-ui-session-warpified"),
             Icon::new(UiIcon::Zap.into(), theme.active_ui_detail()),
             theme,
             appearance,

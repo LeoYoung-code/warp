@@ -1038,7 +1038,7 @@ impl SftpBrowserView {
 
         if filtered_indices.is_empty() {
             let text_el = Text::new_inline(
-                "This folder is empty".to_string(),
+                crate::t!("app-ui-this-folder-is-empty").to_string(),
                 appearance.ui_font_family(),
                 appearance.ui_font_size(),
             )

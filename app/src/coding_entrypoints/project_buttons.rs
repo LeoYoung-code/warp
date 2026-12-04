@@ -221,36 +221,42 @@ impl View for ProjectButtons {
 
         if FeatureFlag::CreateProjectFlow.is_enabled() {
             row.add_children([
-                Container::new(self.glowing_button(
-                    "Create new project",
-                    Icon::Plus,
-                    ProjectButtonsAction::CreateProject,
-                    TooltipData {
-                        text: "Create and initialize a brand new project".to_string(),
-                        keybinding: keybinding_name_to_display_string(
-                            "project_buttons:create_new_project",
-                            app,
-                        ),
-                    },
-                    self.state_handles.create_project_button.clone(),
-                    app,
-                ))
+                Container::new(
+                    self.glowing_button(
+                        "Create new project",
+                        Icon::Plus,
+                        ProjectButtonsAction::CreateProject,
+                        TooltipData {
+                            text: crate::t!("app-ui-create-and-initialize-a-brand-new-project")
+                                .to_string(),
+                            keybinding: keybinding_name_to_display_string(
+                                "project_buttons:create_new_project",
+                                app,
+                            ),
+                        },
+                        self.state_handles.create_project_button.clone(),
+                        app,
+                    ),
+                )
                 .with_margin_right(16.)
                 .finish(),
-                Container::new(self.glowing_button(
-                    "Open repository",
-                    Icon::Folder,
-                    ProjectButtonsAction::OpenRepository,
-                    TooltipData {
-                        text: "Open an existing local folder or repository".to_string(),
-                        keybinding: keybinding_name_to_display_string(
-                            "project_buttons:open_repository",
-                            app,
-                        ),
-                    },
-                    self.state_handles.open_repo_button.clone(),
-                    app,
-                ))
+                Container::new(
+                    self.glowing_button(
+                        "Open repository",
+                        Icon::Folder,
+                        ProjectButtonsAction::OpenRepository,
+                        TooltipData {
+                            text: crate::t!("app-ui-open-an-existing-local-folder-or-repository")
+                                .to_string(),
+                            keybinding: keybinding_name_to_display_string(
+                                "project_buttons:open_repository",
+                                app,
+                            ),
+                        },
+                        self.state_handles.open_repo_button.clone(),
+                        app,
+                    ),
+                )
                 .with_margin_right(16.)
                 .finish(),
                 self.glowing_button(
@@ -258,7 +264,8 @@ impl View for ProjectButtons {
                     Icon::Duplicate,
                     ProjectButtonsAction::CloneRepository,
                     TooltipData {
-                        text: "Clone a repo from GitHub or another source".to_string(),
+                        text: crate::t!("app-ui-clone-a-repo-from-github-or-another-source")
+                            .to_string(),
                         keybinding: None,
                     },
                     self.state_handles.clone_repo_button.clone(),
@@ -274,7 +281,8 @@ impl View for ProjectButtons {
                         Icon::Plus,
                         ProjectButtonsAction::CreateProject,
                         TooltipData {
-                            text: "Open an existing local folder or repository".to_string(),
+                            text: crate::t!("app-ui-open-an-existing-local-folder-or-repository")
+                                .to_string(),
                             keybinding: keybinding_name_to_display_string(
                                 "project_buttons:open_repository",
                                 app,

@@ -47,8 +47,8 @@ pub(super) fn confirm_icon_for() -> Icon {
     Icon::Github
 }
 
-fn loading_label_for() -> &'static str {
-    "Creating\u{2026}"
+fn loading_label_for() -> String {
+    crate::t!("settings-platform-create-api-key-creating")
 }
 
 /// PR mode has no prerequisites beyond a branch with commits; confirm is
@@ -174,7 +174,7 @@ fn render_changes_section(state: &PrState, appearance: &Appearance) -> Box<dyn E
     let main_color = theme.main_text_color(theme.surface_1()).into_solid();
 
     let label = Text::new(
-        "Changes",
+        crate::t!("app-ui-changes"),
         appearance.ui_font_family(),
         appearance.ui_font_size(),
     )

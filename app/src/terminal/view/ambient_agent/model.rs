@@ -485,7 +485,9 @@ impl AmbientAgentViewModel {
                                     | AmbientAgentTaskState::Unknown => {
                                         let error = status_message
                                             .map(|msg| msg.message)
-                                            .unwrap_or_else(|| "Agent failed".to_string());
+                                            .unwrap_or_else(|| {
+                                                crate::t!("terminal-ui-agent-failed").to_string()
+                                            });
                                         me.handle_spawn_error(error, ctx);
                                     }
                                 }

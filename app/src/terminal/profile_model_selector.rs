@@ -340,9 +340,9 @@ impl ProfileModelSelector {
                         .iter()
                         .map(|name| {
                             if *name == "auto" {
-                                "auto-select the best model for the task"
+                                crate::t!("terminal-ui-auto-select-model-tooltip")
                             } else {
-                                name
+                                name.to_string()
                             }
                         })
                         .collect::<Vec<_>>()
@@ -352,7 +352,7 @@ impl ProfileModelSelector {
                     }
                     label
                 } else {
-                    "New models available".to_string()
+                    crate::t!("terminal-ui-new-models-available").to_string()
                 }
             })))
         });
@@ -1334,7 +1334,8 @@ impl ProfileModelSelector {
                     )))
                     .finish();
 
-                let tooltip_text = "Choose an AI execution profile".to_owned();
+                let tooltip_text =
+                    crate::t!("terminal-choose-execution-profile-tooltip").to_owned();
 
                 let tooltip = appearance.ui_builder().tool_tip(tooltip_text);
                 let mut stack = Stack::new();
@@ -1472,9 +1473,9 @@ impl ProfileModelSelector {
                     .finish();
 
                 let tooltip_text = if !has_edit_access {
-                    "Request edit access to change model".to_owned()
+                    crate::t!("terminal-ui-request-edit-to-change-model").to_owned()
                 } else {
-                    "Choose an agent model".to_owned()
+                    crate::t!("terminal-choose-agent-model-tooltip").to_owned()
                 };
 
                 let tooltip = appearance.ui_builder().tool_tip(tooltip_text);
@@ -1646,7 +1647,7 @@ impl ProfileModelSelector {
                             .with_child(
                                 Container::new(
                                     Text::new(
-                                        "Billed to API".to_string(),
+                                        crate::t!("terminal-ui-billed-to-api").to_string(),
                                         appearance.ui_font_family(),
                                         14.,
                                     )

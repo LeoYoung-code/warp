@@ -4203,11 +4203,13 @@ pub enum ConversationStatus {
 impl std::fmt::Display for ConversationStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ConversationStatus::InProgress => write!(f, "In progress"),
-            ConversationStatus::Success => write!(f, "Done"),
-            ConversationStatus::Error => write!(f, "Error"),
-            ConversationStatus::Cancelled => write!(f, "Cancelled"),
-            ConversationStatus::Blocked { .. } => write!(f, "Blocked"),
+            ConversationStatus::InProgress => f.write_str(&crate::t!("ai-ui-in-progress")),
+            ConversationStatus::Success => f.write_str(&crate::t!("common-done")),
+            ConversationStatus::Error => f.write_str(&crate::t!("common-error")),
+            ConversationStatus::Cancelled => {
+                f.write_str(&crate::t!("sftp-transfer-status-cancelled"))
+            }
+            ConversationStatus::Blocked { .. } => f.write_str(&crate::t!("ai-ui-blocked")),
         }
     }
 }

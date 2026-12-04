@@ -75,11 +75,11 @@ pub(super) fn confirm_icon(publish: bool) -> Icon {
     }
 }
 
-fn loading_label(publish: bool) -> &'static str {
+fn loading_label(publish: bool) -> String {
     if publish {
-        "Publishing…"
+        crate::t!("app-ui-publishing")
     } else {
-        "Pushing…"
+        crate::t!("app-ui-pushing")
     }
 }
 
@@ -152,9 +152,9 @@ pub(super) fn start_confirm(me: &mut GitDialog, ctx: &mut ViewContext<GitDialog>
             match result {
                 Ok(_) => {
                     let toast_msg = if publish {
-                        "Branch successfully published."
+                        crate::t!("app-ui-branch-successfully-published")
                     } else {
-                        "Changes successfully pushed."
+                        crate::t!("app-ui-changes-successfully-pushed")
                     };
                     show_toast(toast_msg, ctx);
                 }
@@ -193,7 +193,7 @@ fn render_commits_section(state: &PushState, appearance: &Appearance) -> Box<dyn
     let sub_color = theme.sub_text_color(theme.surface_1()).into_solid();
 
     let label = Text::new(
-        "Included commits",
+        crate::t!("app-ui-included-commits"),
         appearance.ui_font_family(),
         appearance.ui_font_size(),
     )
@@ -320,7 +320,7 @@ fn render_commits_section(state: &PushState, appearance: &Appearance) -> Box<dyn
             } else {
                 let loading = Container::new(
                     Text::new(
-                        "Loading…",
+                        crate::t!("common-loading"),
                         appearance.ui_font_family(),
                         appearance.ui_font_size(),
                     )

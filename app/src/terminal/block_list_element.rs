@@ -1,7 +1,7 @@
 use crate::ai::blocklist::agent_view::{agent_view_bg_fill, AgentViewState};
 use crate::ai::blocklist::block::cli::CLI_SUBAGENT_MIN_RESIZABLE_WIDTH;
 use crate::ai::blocklist::{ai_brand_color, ATTACH_AS_AGENT_MODE_CONTEXT_TEXT};
-use crate::ai_assistant::{AI_ASSISTANT_SVG_PATH, ASK_AI_ASSISTANT_TEXT};
+use crate::ai_assistant::AI_ASSISTANT_SVG_PATH;
 use crate::appearance::Appearance;
 use crate::drive::settings::WarpDriveSettings;
 use crate::features::FeatureFlag;
@@ -1228,7 +1228,7 @@ impl BlockListElement {
             } else {
                 (
                     Some(TerminalAction::AskAIAssistant { block_index }),
-                    ASK_AI_ASSISTANT_TEXT.to_owned(),
+                    crate::t!("menu-block-ask-warp-ai"),
                 )
             };
 
@@ -3448,9 +3448,9 @@ impl Element for BlockListElement {
                     // we want to show different text in the separator if this is an individual conversation
                     // restored from the command palette
                     let banner_intro_text = if is_historical_conversation_restoration {
-                        "Conversation restored".to_string()
+                        crate::t!("terminal-ui-conversation-restored").to_string()
                     } else {
-                        "Previous session".to_string()
+                        crate::t!("terminal-ui-previous-session").to_string()
                     };
 
                     let separator_text =
@@ -3610,13 +3610,14 @@ impl Element for BlockListElement {
 
                     let total_lines = grid_storage_lines + flat_storage_lines;
                     let total_bytes = grid_storage_bytes + flat_storage_bytes;
-                    let text = format!("\
-                            Lines: {total_lines} (grid: {grid_storage_lines}, flat: {flat_storage_lines}); \
-                            Size: {:#.1} (grid: {:#.1}, flat: {:#.1})\
-                        ",
-                        adjusted_bytes(total_bytes),
-                        adjusted_bytes(grid_storage_bytes),
-                        adjusted_bytes(flat_storage_bytes),
+                    let text = crate::t!(
+                        "terminal-ui-output-storage-stats",
+                        total_lines = total_lines,
+                        grid_lines = grid_storage_lines,
+                        flat_lines = flat_storage_lines,
+                        total_size = format!("{:#.1}", adjusted_bytes(total_bytes)),
+                        grid_size = format!("{:#.1}", adjusted_bytes(grid_storage_bytes)),
+                        flat_size = format!("{:#.1}", adjusted_bytes(flat_storage_bytes)),
                     );
 
                     let mut element = Text::new_inline(text, self.ui_font_family, self.font_size)

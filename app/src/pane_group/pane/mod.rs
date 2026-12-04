@@ -10,6 +10,7 @@
 //! used to render a [`PaneView`] which internally renders the pane, including the [`BackingView`].
 pub(super) mod ai_document_pane;
 pub(super) mod ai_fact_pane;
+pub(crate) mod cli_subagent_pane;
 pub(super) mod code_diff_pane;
 pub(super) mod code_diff_pane_model;
 pub(super) mod code_pane;
@@ -34,6 +35,7 @@ pub mod workflow_pane;
 
 use std::{any::Any, fmt::Display};
 
+use self::cli_subagent_pane::CLISubagentPaneView;
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::get_started_view::GetStartedView;
 use crate::sftp_manager::browser::SftpBrowserView;
@@ -143,6 +145,7 @@ pub(crate) enum IPaneType {
     ImageViewer,
     Code,
     CodeDiff,
+    CLISubagent,
     EnvVarCollection,
     // Zap Wave 7-3:`EnvironmentManagement` IPaneType 随 ambient-agent UI 子系统
     // 物理删。
@@ -170,6 +173,7 @@ impl Display for IPaneType {
             IPaneType::ImageViewer => write!(f, "Image Viewer"),
             IPaneType::Code => write!(f, "Code"),
             IPaneType::CodeDiff => write!(f, "Code Diff"),
+            IPaneType::CLISubagent => write!(f, "AI 对话"),
             IPaneType::EnvVarCollection => write!(f, "Environment Variable Collection"),
             // Zap Wave 7-3:`EnvironmentManagement` Display arm 随 variant 物理删。
             IPaneType::Workflow => write!(f, "Workflow"),
@@ -248,6 +252,12 @@ impl PaneId {
         Self::new_from_ctx(IPaneType::CodeDiff, ctx)
     }
 
+    pub(crate) fn from_cli_subagent_pane_ctx(
+        ctx: &ViewContext<PaneView<CLISubagentPaneView>>,
+    ) -> Self {
+        Self::new_from_ctx(IPaneType::CLISubagent, ctx)
+    }
+
     /// Creates a [`PaneId`] from a [`ViewContext<PaneView<SettingsView>>`]
     pub fn from_settings_pane_ctx(ctx: &ViewContext<PaneView<SettingsView>>) -> Self {
         Self::new_from_ctx(IPaneType::Settings, ctx)
@@ -321,6 +331,12 @@ impl PaneId {
         code_diff_pane_view: &ViewHandle<PaneView<CodeDiffView>>,
     ) -> Self {
         Self::new(IPaneType::CodeDiff, code_diff_pane_view)
+    }
+
+    pub(crate) fn from_cli_subagent_pane_view(
+        view: &ViewHandle<PaneView<CLISubagentPaneView>>,
+    ) -> Self {
+        Self::new(IPaneType::CLISubagent, view)
     }
 
     /// Creates a [`PaneId`] from a [`PaneView<EnvVarCollection>`] entity ID.
@@ -444,6 +460,10 @@ impl PaneId {
         matches!(self.0.pane_type, IPaneType::CodeDiff)
     }
 
+    pub(crate) fn is_cli_subagent_pane(&self) -> bool {
+        matches!(self.0.pane_type, IPaneType::CLISubagent)
+    }
+
     pub fn is_environment_management_pane(&self) -> bool {
         // Zap Wave 7-3:ambient-agent UI 子系统物理删,任意 pane 都不是
         // environment management pane。调用者为渐进式清理保留、返回 false。
@@ -481,6 +501,9 @@ impl PaneId {
             }
             IPaneType::CodeDiff => {
                 ChildView::<PaneView<CodeDiffView>>::with_id(self.0.pane_view_id).finish()
+            }
+            IPaneType::CLISubagent => {
+                ChildView::<PaneView<CLISubagentPaneView>>::with_id(self.0.pane_view_id).finish()
             }
             IPaneType::EnvVarCollection => {
                 ChildView::<PaneView<EnvVarCollectionView>>::with_id(self.0.pane_view_id).finish()

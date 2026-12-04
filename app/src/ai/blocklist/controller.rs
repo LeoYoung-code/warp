@@ -852,7 +852,7 @@ impl BlocklistAIController {
             AIDocumentModel::handle(ctx).update(ctx, |model, model_ctx| {
                 model.create_document_with_id(
                     document_id,
-                    crate::ai::ai_document_view::DEFAULT_PLANNING_DOCUMENT_TITLE,
+                    crate::ai::ai_document_view::default_planning_document_title(),
                     content.clone(),
                     conversation_id,
                     file_link_resolution_context.clone(),

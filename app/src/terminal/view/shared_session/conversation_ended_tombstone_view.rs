@@ -279,7 +279,7 @@ impl ConversationEndedTombstoneView {
 
         if is_transcript {
             return Text::new(
-                "You're viewing a snapshot",
+                crate::t!("terminal-ui-viewing-snapshot"),
                 appearance.overline_font_family(),
                 appearance.monospace_font_size(),
             )
@@ -311,7 +311,7 @@ impl ConversationEndedTombstoneView {
             .display_data
             .title
             .clone()
-            .unwrap_or_else(|| "Agent task".to_string());
+            .unwrap_or_else(|| crate::t!("terminal-ui-agent-task").to_string());
         Flex::row()
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -369,12 +369,15 @@ impl ConversationEndedTombstoneView {
         }
 
         if let Some(run_time) = &self.display_data.run_time {
-            parts.push(format!("Run time: {run_time}"));
+            parts.push(crate::t!("terminal-ui-run-time", duration = run_time));
         }
 
         if !UserWorkspaces::as_ref(app).is_byo_api_key_enabled() {
             if let Some(credits) = &self.display_data.credits {
-                parts.push(format!("Credits used: {credits}"));
+                parts.push(crate::t!(
+                    "terminal-ui-credits-used",
+                    credits = credits.to_string()
+                ));
             }
         }
 

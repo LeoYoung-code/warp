@@ -59,10 +59,6 @@ const SAVE_AS_WORKFLOW_BUTTON_SIZE: f32 = 20.;
 const HOW_DO_I_FIX_PROMPT: &str = "How do I fix this?";
 const SHOW_EXAMPLES_PROMPT: &str = "Show examples.";
 const WHAT_TO_DO_NEXT_PROMPT: &str = "What should I do next?";
-const IN_FLIGHT_REQUEST_TEXT: &str = "Generating answer...";
-const ACCURACY_NOTICE_TEXT: &str = "AI responses can be inaccurate.";
-const MISSING_CONTEXT_NOTICE_TEXT: &str =
-    "Zap AI might forget earlier answers as conversations get long.";
 
 lazy_static::lazy_static! {
     static ref SCROLL_BUFFER_OFFSET_PX: Pixels = (10.).into_pixels();
@@ -802,6 +798,7 @@ impl Transcript {
                 self.mouse_state_handles.what_to_do_next_button.clone(),
                 None,
                 Some(8.),
+                crate::t!("app-ui-what-should-i-do-next"),
                 WHAT_TO_DO_NEXT_PROMPT,
             ))
             .with_child(
@@ -810,6 +807,7 @@ impl Transcript {
                     self.mouse_state_handles.show_examples_button.clone(),
                     None,
                     Some(8.),
+                    crate::t!("app-ui-show-examples"),
                     SHOW_EXAMPLES_PROMPT,
                 ))
                 .with_margin_left(10.)
@@ -821,6 +819,7 @@ impl Transcript {
                 self.mouse_state_handles.how_do_i_fix_button.clone(),
                 None,
                 Some(8.),
+                crate::t!("app-ui-how-do-i-fix-this"),
                 HOW_DO_I_FIX_PROMPT,
             ))
             .finish()
@@ -871,7 +870,7 @@ impl View for Transcript {
             let in_flight_request_markdown = markdown_segments_from_text(
                 transcript_part_index,
                 TranscriptPartSubType::Answer,
-                IN_FLIGHT_REQUEST_TEXT,
+                &crate::t!("app-ui-generating-answer"),
             );
             blocks.add_child(self.render_assistant_answer(
                 transcript_part_index,
@@ -880,7 +879,7 @@ impl View for Transcript {
                     copy_all_tooltip_and_button_mouse_handles: None,
                     formatted_message: FormattedTranscriptMessage {
                         markdown: in_flight_request_markdown,
-                        raw: IN_FLIGHT_REQUEST_TEXT.to_owned(),
+                        raw: crate::t!("app-ui-generating-answer").to_owned(),
                     },
                 },
                 appearance,
@@ -920,9 +919,10 @@ impl View for Transcript {
                 .current_transcript_summarized();
 
             blocks.add_child(
-                Container::new(
-                    self.render_warning_message(ACCURACY_NOTICE_TEXT.to_string(), appearance),
-                )
+                Container::new(self.render_warning_message(
+                    crate::t!("app-ui-ai-responses-can-be-inaccurate").to_string(),
+                    appearance,
+                ))
                 .with_margin_top(DETAILS_BOTTOM_MARGIN)
                 .with_margin_bottom(if current_transcript_summarized {
                     DETAILS_BOTTOM_MARGIN / 2.
@@ -935,7 +935,7 @@ impl View for Transcript {
             if current_transcript_summarized {
                 blocks.add_child(
                     Container::new(self.render_warning_message(
-                        MISSING_CONTEXT_NOTICE_TEXT.to_string(),
+                        crate::t!("app-ui-zap-ai-might-forget-earlier-answers-as-conversations-get-long").to_string(),
                         appearance,
                     ))
                     .with_margin_bottom(DETAILS_BOTTOM_MARGIN)

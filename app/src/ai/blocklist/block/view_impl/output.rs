@@ -11,10 +11,7 @@ use crate::ai::agent::{
 use crate::util::truncation::truncate_from_end;
 use ai::agent::file_locations::group_file_contexts_for_display;
 
-use crate::ai::blocklist::block::view_impl::common::{
-    MaybeShimmeringText, BLOCKED_ACTION_MESSAGE_FOR_GREP_OR_FILE_GLOB,
-    BLOCKED_ACTION_MESSAGE_FOR_READING_FILES,
-};
+use crate::ai::blocklist::block::view_impl::common::MaybeShimmeringText;
 use crate::ai::blocklist::inline_action::aws_bedrock_credentials_error::AwsBedrockCredentialsErrorView;
 use crate::ai::blocklist::inline_action::create_or_edit_document::CreateOrEditDocumentAction;
 use crate::ai::blocklist::secret_redaction::SecretRedactionState;
@@ -347,9 +344,12 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             && props.thinking_display_mode.should_render() =>
                         {
                             let header_text = if let Some(dur) = finished_duration {
-                                format!("Thought for {}", format_elapsed_seconds(*dur))
+                                crate::t!(
+                                    "ai-ui-thought-duration",
+                                    duration = format_elapsed_seconds(*dur)
+                                )
                             } else {
-                                "Thinking".to_string()
+                                crate::t!("ai-ui-thinking")
                             };
                             if let Some(element) = render_collapsible_block(
                                 output_message,
@@ -452,7 +452,11 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                     }) => {
                                         for failed in failed_files {
                                             let formatted_text = render_requested_action_body_text(
-                                                format!("读取失败：{failed}").into(),
+                                                crate::t!(
+                                                    "ai-ui-read-failed-detail",
+                                                    error = failed.to_string()
+                                                )
+                                                .into(),
                                                 appearance.ui_font_family(),
                                                 app,
                                             );
@@ -474,7 +478,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                             // action so the user sees the error instead
                                             // of an empty box.
                                             let formatted_text = render_requested_action_body_text(
-                                                "Failed to read files".into(),
+                                                crate::t!("ai-ui-read-files-failed").into(),
                                                 appearance.ui_font_family(),
                                                 app,
                                             );
@@ -505,7 +509,11 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                         ..
                                     }) => {
                                         let formatted_text = render_requested_action_body_text(
-                                            format!("读取失败：{error}").into(),
+                                            crate::t!(
+                                                "ai-ui-read-failed-detail",
+                                                error = error.to_string()
+                                            )
+                                            .into(),
                                             appearance.ui_font_family(),
                                             app,
                                         );
@@ -823,7 +831,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             SummarizationType::ConversationSummary
                         ) && !are_all_text_sections_empty(&text.sections) =>
                         {
-                            let header_text = "Conversation summarized".to_string();
+                            let header_text = crate::t!("ai-ui-conversation-summarized");
                             if let Some(element) = render_collapsible_block(
                                 output_message,
                                 header_text,
@@ -947,23 +955,29 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                 });
 
                             let done = is_finished || is_cancelled;
-                            let verb = if done { "Searched" } else { "Searching" };
+                            let verb = if done {
+                                crate::t!("ai-ui-searched")
+                            } else {
+                                crate::t!("ai-ui-searching")
+                            };
 
                             let mut fragments: Vec<FormattedTextFragment> =
                                 vec![FormattedTextFragment::plain_text(format!("{verb} "))];
                             match &conversation_label {
                                 Some(name) => {
-                                    fragments
-                                        .push(FormattedTextFragment::plain_text("conversation "));
+                                    fragments.push(FormattedTextFragment::plain_text(format!(
+                                        "{} ",
+                                        crate::t!("ai-ui-conversation")
+                                    )));
                                     fragments.push(FormattedTextFragment::weighted(
                                         name.as_str(),
                                         Some(markdown_parser::weight::CustomWeight::Bold),
                                     ));
                                 }
                                 None => {
-                                    fragments.push(FormattedTextFragment::plain_text(
-                                        "this conversation",
-                                    ));
+                                    fragments.push(FormattedTextFragment::plain_text(crate::t!(
+                                        "ai-ui-this-conversation"
+                                    )));
                                 }
                             };
                             match query {
@@ -1062,8 +1076,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             output_items.add_child(
                                 render_informational_footer(
                                     app,
-                                    "Sorry you had a bad experience with this interaction. We've refunded you 1 credit. We appreciate your feedback!"
-                                        .to_string(),
+                                    crate::t!("ai-ui-refunded-one-credit"),
                                 )
                                 .with_agent_output_item_spacing(app)
                                 .finish(),
@@ -1073,8 +1086,9 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             output_items.add_child(
                                 render_informational_footer(
                                     app,
-                                    format!(
-                                        "Sorry you had a bad experience with this interaction. We've refunded you {request_refunded_count} credits. We appreciate your feedback!"
+                                    crate::t!(
+                                        "ai-ui-refunded-credits",
+                                        count = request_refunded_count
                                     ),
                                 )
                                 .with_agent_output_item_spacing(app)
@@ -1112,12 +1126,9 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                 && !error.is_invalid_api_key()
             {
                 output_items.add_child(
-                    render_informational_footer(
-                        app,
-                        "This response won't count towards your usage.".to_string(),
-                    )
-                    .with_agent_output_item_spacing(app)
-                    .finish(),
+                    render_informational_footer(app, crate::t!("ai-ui-response-no-usage"))
+                        .with_agent_output_item_spacing(app)
+                        .finish(),
                 );
 
                 output_items.add_child(
@@ -1414,7 +1425,7 @@ fn render_read_skill(
 
             let skill_icon_override = icon_override_for_skill_name(&skill.name);
             let open_button = render_skill_button(
-                "Open skill",
+                &crate::t!("ai-ui-open-skill"),
                 props.state_handles.open_skill_button_handle.clone(),
                 appearance,
                 skill.provider,
@@ -1457,7 +1468,7 @@ fn render_read_files(
         renderable_action = renderable_action
             .with_header(blocked_action_header(
                 id.clone(),
-                BLOCKED_ACTION_MESSAGE_FOR_READING_FILES,
+                &crate::t!("ai-permission-read-files"),
                 buttons.run_button.clone(),
                 buttons.cancel_button.clone(),
                 props.action_model,
@@ -1489,7 +1500,7 @@ fn render_read_files(
             *shown.lock() = true;
             renderable_action =
                 renderable_action.with_footer(render_autonomy_checkbox_setting_speedbump_footer(
-                    "Always allow file access for coding tasks",
+                    crate::t!("ai-ui-always-allow-file-access"),
                     *checked,
                     AIBlockAction::ToggleAutoreadFilesSpeedbumpCheckbox,
                     props
@@ -1630,20 +1641,20 @@ fn render_stopped_output(props: Props, app: &AppContext) -> Box<dyn Element> {
                         .get_item_index(&item.id)
                         .map(|index| (item, index))
                 }) {
-                    return Some(format!(
-                        "Stopped task {}/{}: \"{}\"",
-                        item_index + 1,
-                        todo_list.len(),
-                        item.title
+                    return Some(crate::t!(
+                        "ai-ui-stopped-task-progress",
+                        index = item_index + 1,
+                        total = todo_list.len(),
+                        title = item.title.clone()
                     ));
                 }
             }
 
             conversation
                 .initial_query()
-                .map(|task_name| format!("Stopped task: \"{task_name}\""))
+                .map(|task_name| crate::t!("ai-ui-stopped-task-title", title = task_name))
         })
-        .unwrap_or_else(|| "Stopped task".to_string());
+        .unwrap_or_else(|| crate::t!("ai-ui-stopped-task"));
 
     let stop_icon = Container::new(
         ConstrainedBox::new(gray_stop_icon(appearance).finish())
@@ -1791,8 +1802,9 @@ fn render_requested_edits_output_message(
             .view
             .as_ref(app)
             .title()
-            .unwrap_or("Could not apply changes to file.");
-        RenderableAction::new(title, app)
+            .map(str::to_owned)
+            .unwrap_or_else(|| crate::t!("ai-ui-apply-file-changes-failed"));
+        RenderableAction::new(&title, app)
             .with_icon(inline_action_icons::cancelled_icon(appearance).finish())
             .render(app)
             .finish()
@@ -1800,7 +1812,7 @@ fn render_requested_edits_output_message(
         match requested_edit.view.as_ref(app).display_mode() {
             DisplayMode::FullPane => Align::new(
                 Text::new_inline(
-                    "This suggestion is being edited in another tab.",
+                    crate::t!("ai-ui-suggestion-edited-in-other-tab"),
                     appearance.ui_font_family(),
                     appearance.monospace_font_size(),
                 )
@@ -1910,11 +1922,11 @@ fn render_suggest_new_conversation(
         };
         let (label, status_icon) = match result {
             SuggestNewConversationResult::Accepted { .. } => (
-                "New conversation started",
+                crate::t!("ai-ui-new-conversation-started"),
                 inline_action_icons::green_check_icon(appearance).finish(),
             ),
             SuggestNewConversationResult::Rejected => (
-                "Continuing current conversation",
+                crate::t!("ai-ui-continue-current-conversation"),
                 warpui::elements::Icon::new(
                     Icon::FlipForward.into(),
                     internal_colors::neutral_6(theme),
@@ -1922,7 +1934,7 @@ fn render_suggest_new_conversation(
                 .finish(),
             ),
             SuggestNewConversationResult::Cancelled => (
-                "New conversation suggestion cancelled",
+                crate::t!("ai-ui-new-conversation-suggestion-cancelled"),
                 inline_action_icons::cancelled_icon(appearance).finish(),
             ),
         };
@@ -1944,7 +1956,7 @@ fn render_suggest_new_conversation(
     }
 
     if props.shared_session_status.is_viewer() {
-        let header_element = HeaderConfig::new("Start a new conversation", app)
+        let header_element = HeaderConfig::new(crate::t!("slash-cmd-agent-desc"), app)
             .with_icon(gray_stop_icon(appearance))
             .render(app);
 
@@ -1959,8 +1971,7 @@ fn render_suggest_new_conversation(
 
     let mut content = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
 
-    let new_conversation_header_text =
-        "It seems like the topic changed. Would you like to make a new conversation?";
+    let new_conversation_header_text = crate::t!("ai-ui-suggest-new-conversation");
     let new_conversation_header_element = HeaderConfig::new(new_conversation_header_text, app)
         .with_icon(yellow_stop_icon(appearance))
         .with_corner_radius_override(CornerRadius::with_top(Radius::Pixels(8.)))
@@ -2007,9 +2018,9 @@ fn create_formatted_text_for_grep(
         .is_some_and(|status| status.is_queued());
 
     let display_path = if path == "." {
-        "the current directory"
+        crate::t!("common-current-directory")
     } else {
-        path
+        path.to_owned()
     };
 
     let formatted_text = if queries.len() == 1 {
@@ -2223,7 +2234,7 @@ fn render_file_retrieval_tool(
         config = config
             .with_header(blocked_action_header(
                 action_id.clone(),
-                BLOCKED_ACTION_MESSAGE_FOR_GREP_OR_FILE_GLOB,
+                &crate::t!("ai-permission-search-files"),
                 buttons.run_button.clone(),
                 buttons.cancel_button.clone(),
                 props.action_model,
@@ -2254,7 +2265,7 @@ fn render_file_retrieval_tool(
         } if show_for_action_id == action_id => {
             *shown.lock() = true;
             config = config.with_footer(render_autonomy_checkbox_setting_speedbump_footer(
-                "Always allow file access for coding tasks",
+                crate::t!("ai-ui-always-allow-file-access"),
                 *checked,
                 AIBlockAction::ToggleAutoreadFilesSpeedbumpCheckbox,
                 props
@@ -2294,7 +2305,7 @@ fn render_comment_addressed_header(comment: &ReviewComment, app: &AppContext) ->
         Shrinkable::new(
             1.,
             Text::new_inline(
-                format!("Comment addressed: \"{content}\""),
+                crate::t!("ai-ui-comment-addressed", content = content),
                 appearance.ui_font_family(),
                 appearance.monospace_font_size(),
             )
@@ -2340,7 +2351,7 @@ fn render_read_mcp_resource(
         renderable_action = renderable_action
             .with_header(blocked_action_header(
                 action_id.clone(),
-                "OK if I read this MCP resource?",
+                &crate::t!("ai-ui-confirm-read-mcp-resource"),
                 buttons.run_button.clone(),
                 buttons.cancel_button.clone(),
                 props.action_model,
@@ -2386,7 +2397,7 @@ fn render_references_footer(
     )?;
 
     let title = Text::new_inline(
-        "References",
+        crate::t!("ai-ui-references"),
         appearance.ui_font_family(),
         appearance.monospace_font_size(),
     )
@@ -2471,7 +2482,7 @@ fn render_suggested_rules_and_prompts_footer(
     let theme = appearance.theme();
     let title_row_color = theme.sub_text_color(theme.background());
     let title_text = Text::new_inline(
-        "Suggestions:",
+        crate::t!("ai-ui-suggestions"),
         appearance.ui_font_family(),
         appearance.monospace_font_size(),
     )
@@ -3092,7 +3103,7 @@ fn render_collapsible_debug_output(
         // "Debug output" label
         row.add_child(
             Text::new(
-                "Debug output".to_string(),
+                crate::t!("ai-ui-debug-output"),
                 appearance.ai_font_family(),
                 appearance.monospace_font_size(),
             )

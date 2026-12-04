@@ -103,6 +103,9 @@ use crate::terminal::writeable_pty::command_history::update_command_history;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
 
+#[path = "input/cli_subagent_pane_tests.rs"]
+mod cli_subagent_pane_tests;
+
 pub fn initialize_app(app: &mut App) {
     initialize_settings_for_tests(app);
 

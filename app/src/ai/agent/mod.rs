@@ -680,23 +680,21 @@ impl From<&AIApiError> for RenderableAIError {
 impl Display for RenderableAIError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::QuotaLimit => write!(f, "Quota limit reached."),
-            Self::ServerOverloaded => {
-                write!(f, "Zap is currently overloaded. Please try again later.")
-            }
-            Self::InternalWarpError => write!(f, "Internal Zap error."),
-            Self::ContextWindowExceeded(message) => {
-                write!(f, "Context window exceeded: {message}")
-            }
-            Self::InvalidApiKey { provider, .. } => {
-                write!(f, "Invalid API key for {provider}")
-            }
-            Self::AwsBedrockCredentialsExpiredOrInvalid { model_name } => {
-                write!(
-                    f,
-                    "AWS Bedrock credentials expired or invalid for {model_name}"
-                )
-            }
+            Self::QuotaLimit => f.write_str(&crate::t!("ai-ui-quota-limit-reached")),
+            Self::ServerOverloaded => f.write_str(&crate::t!("ai-error-server-overloaded")),
+            Self::InternalWarpError => f.write_str(&crate::t!("ai-error-internal")),
+            Self::ContextWindowExceeded(message) => f.write_str(&crate::t!(
+                "ai-ui-context-window-exceeded",
+                message = message.clone()
+            )),
+            Self::InvalidApiKey { provider, .. } => f.write_str(&crate::t!(
+                "ai-ui-invalid-provider-api-key",
+                provider = provider.to_string()
+            )),
+            Self::AwsBedrockCredentialsExpiredOrInvalid { model_name } => f.write_str(&crate::t!(
+                "ai-ui-aws-model-credentials-invalid",
+                model = model_name.clone()
+            )),
             Self::Other { error_message, .. } => write!(f, "{error_message}"),
         }
     }

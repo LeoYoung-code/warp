@@ -6,7 +6,7 @@ use super::{
     view_impl::common::{
         render_switch_control_to_user_button, render_warping_indicator,
         render_warping_indicator_base, ButtonProps, ForceRefreshButtonProps, MaybeShimmeringText,
-        WarpingIndicatorProps, WarpingProps, LOAD_OUTPUT_MESSAGE, WAITING_FOR_USER_INPUT_MESSAGE,
+        WarpingIndicatorProps, WarpingProps,
     },
 };
 use crate::{ai::agent_tips::AITipModel, terminal::input::buffer_model::InputBufferUpdateEvent};
@@ -131,6 +131,8 @@ pub struct BlocklistAIStatusBar {
     ephemeral_message_model: ModelHandle<EphemeralMessageModel>,
     agent_message_bar: ViewHandle<AgentMessageBar>,
     child_agent_status_card: ViewHandle<ChildAgentStatusCard>,
+    /// 输入挂载到 CLI 对话分屏时，复用底部操作并隐藏浮窗专用控件。
+    is_cli_subagent_pane: bool,
 }
 
 impl BlocklistAIStatusBar {
@@ -373,6 +375,7 @@ impl BlocklistAIStatusBar {
         });
 
         Self {
+            is_cli_subagent_pane: false,
             active_exchange_model: None,
             shimmering_text_handle: ShimmeringTextStateHandle::new(),
             action_model,
@@ -442,6 +445,21 @@ impl BlocklistAIStatusBar {
     pub fn notify_and_notify_children(&mut self, ctx: &mut ViewContext<Self>) {
         ctx.notify();
         self.agent_message_bar.update(ctx, |_, ctx| ctx.notify());
+    }
+
+    pub(crate) fn set_cli_subagent_pane(
+        &mut self,
+        is_cli_subagent_pane: bool,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        if self.is_cli_subagent_pane != is_cli_subagent_pane {
+            self.is_cli_subagent_pane = is_cli_subagent_pane;
+            ctx.notify();
+        }
+    }
+
+    fn is_docked_cli_input(&self, app: &AppContext) -> bool {
+        self.is_cli_subagent_pane && self.input_model.as_ref(app).is_ai_input_enabled()
     }
 
     fn reset_model_for_exchange(
@@ -811,9 +829,8 @@ impl BlocklistAIStatusBar {
             app,
         );
         let default_warping_text = fallback_warping_text
-            .as_deref()
-            .unwrap_or(LOAD_OUTPUT_MESSAGE)
-            .to_owned();
+            .clone()
+            .unwrap_or_else(|| crate::t!("ai-status-working"));
         let secondary_element = if fallback_warping_text.is_some() {
             Some(render_fallback_explanation(model.as_ref(), app))
         } else {
@@ -822,6 +839,7 @@ impl BlocklistAIStatusBar {
 
         Some(render_warping_indicator(
             WarpingProps {
+                is_docked_cli_input: self.is_docked_cli_input(app),
                 model: model.as_ref(),
                 terminal_model: &terminal_model,
                 action_model: self.action_model.as_ref(app),
@@ -857,14 +875,15 @@ impl BlocklistAIStatusBar {
                     keystroke: self.set_terminal_input_keystroke.as_ref(),
                     is_active: false,
                 }),
-                hide_responses_button: is_agent_in_control.then_some((
-                    ButtonProps {
-                        button_handle: &self.state_handles.hide_cli_responses_button,
-                        keystroke: self.hide_cli_responses_keystroke.as_ref(),
-                        is_active: false,
-                    },
-                    should_hide_responses,
-                )),
+                hide_responses_button: (is_agent_in_control && !self.is_docked_cli_input(app))
+                    .then_some((
+                        ButtonProps {
+                            button_handle: &self.state_handles.hide_cli_responses_button,
+                            keystroke: self.hide_cli_responses_keystroke.as_ref(),
+                            is_active: false,
+                        },
+                        should_hide_responses,
+                    )),
                 force_refresh_button,
                 default_warping_text,
                 secondary_element,
@@ -980,9 +999,9 @@ fn render_fallback_explanation<V: View>(
         .map(|info| info.base_model_name.as_str());
     let text = match primary_name {
         Some(primary) => {
-            format!("The primary model ({primary}) failed. Retrying with the fallback model.")
+            crate::t!("ai-status-fallback-primary-failed", model = primary)
         }
-        None => "The primary model failed. Retrying with the fallback model.".to_owned(),
+        None => crate::t!("ai-status-fallback-failed"),
     };
     let appearance = Appearance::as_ref(app);
     Text::new_inline(
@@ -1035,8 +1054,8 @@ fn resolve_fallback_warping_message<V: View>(
         return None;
     }
     Some(match display_name.as_deref() {
-        Some(name) => format!("Warping with {name}."),
-        None => "Warping with another model.".to_owned(),
+        Some(name) => crate::t!("ai-status-working-with-model", model = name),
+        None => crate::t!("ai-status-working-with-another-model"),
     })
 }
 
@@ -1064,13 +1083,17 @@ impl View for BlocklistAIStatusBar {
                 WarpingIndicatorProps {
                     icon: Some(icons::gray_clock_icon(appearance).finish()),
                     warping_indicator_text: MaybeShimmeringText::Static(
-                        WAITING_FOR_USER_INPUT_MESSAGE.into(),
+                        crate::t!("ai-status-waiting-for-instructions").into(),
                     ),
                     non_shimmering_text: None,
                     non_shimmering_suffix: None,
                     buttons: Some(render_switch_control_to_user_button(
-                        "Exit",
-                        "Exit agent input",
+                        if self.is_docked_cli_input(app) {
+                            crate::t!("ai-control-take-over")
+                        } else {
+                            crate::t!("ai-control-exit")
+                        },
+                        crate::t!("ai-control-exit-tooltip"),
                         ButtonProps {
                             button_handle: &self.state_handles.take_over_button,
                             keystroke: self.set_terminal_input_keystroke.as_ref(),

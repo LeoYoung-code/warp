@@ -95,7 +95,7 @@ impl SearchItem for InlineItem {
                 .with_child(name_text.finish())
                 .with_child(
                     Text::new(
-                        " or ",
+                        crate::t!("terminal-ui-slash-command-keybinding-or"),
                         appearance.ui_font_family(),
                         inline_styles::font_size(appearance),
                     )

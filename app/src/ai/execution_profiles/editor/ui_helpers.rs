@@ -302,7 +302,7 @@ pub fn render_permissions_section(
             Icon::Code2,
             &apply_label,
             &view.apply_code_diffs_dropdown,
-            profile_data.apply_code_diffs.description(),
+            &profile_data.apply_code_diffs.description(),
             !ai_settings.is_code_diffs_permissions_editable(app),
             view.tooltip_mouse_state_handles
                 .apply_code_diffs_tooltip_mouse_state
@@ -313,7 +313,7 @@ pub fn render_permissions_section(
             Icon::Notebook,
             &read_label,
             &view.read_files_dropdown,
-            profile_data.read_files.description(),
+            &profile_data.read_files.description(),
             !ai_settings.is_read_files_permissions_editable(app),
             view.tooltip_mouse_state_handles
                 .read_files_tooltip_mouse_state
@@ -338,7 +338,7 @@ pub fn render_permissions_section(
         Icon::Terminal,
         &exec_label,
         &view.execute_commands_dropdown,
-        profile_data.execute_commands.description(),
+        &profile_data.execute_commands.description(),
         !ai_settings.is_execute_commands_permissions_editable(app),
         view.tooltip_mouse_state_handles
             .execute_commands_tooltip_mouse_state
@@ -376,7 +376,7 @@ pub fn render_permissions_section(
         Icon::Workflow,
         &interact_label,
         &view.write_to_pty_dropdown,
-        profile_data.write_to_pty.description(),
+        &profile_data.write_to_pty.description(),
         !ai_settings.is_write_to_pty_permissions_editable(app),
         view.tooltip_mouse_state_handles
             .write_to_pty_tooltip_mouse_state
@@ -390,7 +390,7 @@ pub fn render_permissions_section(
             Icon::Laptop,
             &cu_label,
             &view.computer_use_dropdown,
-            profile_data.computer_use.description(),
+            &profile_data.computer_use.description(),
             !ai_settings.is_computer_use_permissions_editable(app),
             view.tooltip_mouse_state_handles
                 .computer_use_tooltip_mouse_state
@@ -404,7 +404,7 @@ pub fn render_permissions_section(
         Icon::MessageText,
         &ask_label,
         &view.ask_user_question_dropdown,
-        profile_data.ask_user_question.description(),
+        &profile_data.ask_user_question.description(),
         !ai_settings.is_ask_user_question_permissions_editable(app),
         view.tooltip_mouse_state_handles
             .ask_user_question_tooltip_mouse_state
@@ -417,7 +417,7 @@ pub fn render_permissions_section(
         Icon::Dataflow,
         &mcp_label,
         &view.call_mcp_servers_dropdown,
-        profile_data.mcp_permissions.description(),
+        &profile_data.mcp_permissions.description(),
         !ai_settings.is_mcp_permission_editable(app), // Use MCP override for this permission
         view.tooltip_mouse_state_handles
             .call_mcp_servers_tooltip_mouse_state
@@ -630,7 +630,7 @@ fn render_command_denylist_section(
 fn display_mcp_name(uuid: &Uuid, app: &AppContext) -> String {
     TemplatableMCPServerManager::get_mcp_name(uuid, app).unwrap_or({
         log::warn!("Expected a name for MCP server {uuid} but could not find one.");
-        format!("MCP Server {uuid}")
+        crate::t!("ai-ui-mcp-server-uuid", uuid = uuid.to_string())
     })
 }
 

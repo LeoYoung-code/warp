@@ -181,7 +181,7 @@ impl NodeVersionPopupView {
 
         col.add_child(
             Text::new(
-                "Install nvm to enable version switching",
+                crate::t!("app-ui-install-nvm-to-enable-version-switching"),
                 styles.ui_font_family,
                 styles.detail_font_size + 2.,
             )
@@ -193,7 +193,7 @@ impl NodeVersionPopupView {
         col.add_child(
             Container::new(
                 Text::new(
-                    "This menu helps you switch between Node.js versions — but it requires nvm to be installed.",
+                    crate::t!("app-ui-this-menu-helps-you-switch-between-node-js-versions-but-it-requires-nvm-to-b"),
                     styles.ui_font_family,
                     styles.detail_font_size,
                 )
@@ -242,7 +242,7 @@ impl NodeVersionPopupView {
         // Heading
         col.add_child(
             Text::new(
-                "No node versions installed",
+                crate::t!("app-ui-no-node-versions-installed"),
                 styles.ui_font_family,
                 styles.detail_font_size + 2.,
             )
@@ -255,7 +255,7 @@ impl NodeVersionPopupView {
         col.add_child(
             Container::new(
                 Text::new(
-                    "Try installing versions with nvm",
+                    crate::t!("app-ui-try-installing-versions-with-nvm"),
                     styles.ui_font_family,
                     styles.detail_font_size,
                 )

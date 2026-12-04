@@ -172,16 +172,16 @@ impl AgentSource {
         }
     }
 
-    pub fn display_name(&self) -> &str {
+    pub fn display_name(&self) -> String {
         match self {
-            AgentSource::Linear => "Linear",
-            AgentSource::AgentWebhook => "API",
-            AgentSource::Slack => "Slack",
-            AgentSource::Cli => "CLI",
-            AgentSource::ScheduledAgent => "Scheduled",
-            AgentSource::Interactive => "Zap (local agent)",
-            AgentSource::WebApp => "Oz",
-            AgentSource::GitHubAction => "GitHub Action",
+            AgentSource::Linear => "Linear".to_owned(),
+            AgentSource::AgentWebhook => "API".to_owned(),
+            AgentSource::Slack => "Slack".to_owned(),
+            AgentSource::Cli => "CLI".to_owned(),
+            AgentSource::ScheduledAgent => crate::t!("agent-management-source-scheduled"),
+            AgentSource::Interactive => crate::t!("agent-management-source-local-agent"),
+            AgentSource::WebApp => "Oz".to_owned(),
+            AgentSource::GitHubAction => "GitHub Action".to_owned(),
         }
     }
 
@@ -387,16 +387,18 @@ impl AmbientAgentTaskState {
 impl std::fmt::Display for AmbientAgentTaskState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            AmbientAgentTaskState::Queued => write!(f, "Queued"),
-            AmbientAgentTaskState::Pending => write!(f, "Pending"),
-            AmbientAgentTaskState::Claimed => write!(f, "Claimed"),
-            AmbientAgentTaskState::InProgress => write!(f, "In progress"),
-            AmbientAgentTaskState::Succeeded => write!(f, "Done"),
-            AmbientAgentTaskState::Failed => write!(f, "Failed"),
-            AmbientAgentTaskState::Error => write!(f, "Error"),
-            AmbientAgentTaskState::Blocked => write!(f, "Blocked"),
-            AmbientAgentTaskState::Cancelled => write!(f, "Cancelled"),
-            AmbientAgentTaskState::Unknown => write!(f, "Failed"),
+            AmbientAgentTaskState::Queued => f.write_str(&crate::t!("ai-ui-queued")),
+            AmbientAgentTaskState::Pending => f.write_str(&crate::t!("ai-history-pending")),
+            AmbientAgentTaskState::Claimed => f.write_str(&crate::t!("ai-ui-claimed")),
+            AmbientAgentTaskState::InProgress => f.write_str(&crate::t!("ai-ui-in-progress")),
+            AmbientAgentTaskState::Succeeded => f.write_str(&crate::t!("common-done")),
+            AmbientAgentTaskState::Failed => f.write_str(&crate::t!("common-failed")),
+            AmbientAgentTaskState::Error => f.write_str(&crate::t!("common-error")),
+            AmbientAgentTaskState::Blocked => f.write_str(&crate::t!("ai-ui-blocked")),
+            AmbientAgentTaskState::Cancelled => {
+                f.write_str(&crate::t!("sftp-transfer-status-cancelled"))
+            }
+            AmbientAgentTaskState::Unknown => f.write_str(&crate::t!("common-failed")),
         }
     }
 }

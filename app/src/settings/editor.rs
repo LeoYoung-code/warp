@@ -89,11 +89,13 @@ pub enum TabBehavior {
 }
 
 impl TabBehavior {
-    pub fn dropdown_item_label(&self) -> &'static str {
+    pub fn dropdown_item_label(&self) -> String {
         match self {
-            TabBehavior::Completions => "Open completions menu",
-            TabBehavior::Autosuggestions => "Accept autosuggestion",
-            TabBehavior::UserDefined => "User defined",
+            TabBehavior::Completions => crate::t!("settings-features-tab-behavior-completions"),
+            TabBehavior::Autosuggestions => {
+                crate::t!("keybinding-desc-editor-accept-autosuggestion")
+            }
+            TabBehavior::UserDefined => crate::t!("settings-features-tab-behavior-user-defined"),
         }
     }
 }
@@ -129,12 +131,12 @@ pub enum WarpPromptSeparator {
 }
 
 impl WarpPromptSeparator {
-    pub fn dropdown_item_label(&self) -> &'static str {
+    pub fn dropdown_item_label(&self) -> String {
         match self {
-            Self::None => "None",
-            Self::PercentSign => "%",
-            Self::DollarSign => "$",
-            Self::ChevronSymbol => ">",
+            Self::None => crate::t!("common-none"),
+            Self::PercentSign => "%".to_owned(),
+            Self::DollarSign => "$".to_owned(),
+            Self::ChevronSymbol => ">".to_owned(),
         }
     }
 

@@ -98,17 +98,23 @@ impl AtContextMenuDisabledReason {
         match self {
             #[cfg(not(target_family = "wasm"))]
             AtContextMenuDisabledReason::NoObjectsAvailable => {
-                "No available objects in the current context.".to_string()
+                crate::t!("terminal-ui-context-no-objects").to_string()
             }
             #[cfg(not(target_family = "wasm"))]
-            AtContextMenuDisabledReason::SshSession => "Not supported in SSH sessions".to_string(),
+            AtContextMenuDisabledReason::SshSession => {
+                crate::t!("terminal-ui-context-ssh-unsupported").to_string()
+            }
             #[cfg(not(target_family = "wasm"))]
-            AtContextMenuDisabledReason::Subshell => "Not supported in subshells".to_string(),
+            AtContextMenuDisabledReason::Subshell => {
+                crate::t!("terminal-ui-context-subshell-unsupported").to_string()
+            }
             #[cfg(target_family = "wasm")]
-            AtContextMenuDisabledReason::Wasm => "Requires a filesystem".to_string(),
+            AtContextMenuDisabledReason::Wasm => {
+                crate::t!("terminal-ui-context-requires-filesystem").to_string()
+            }
             #[cfg(not(target_family = "wasm"))]
             AtContextMenuDisabledReason::DisabledInTerminalMode => {
-                "Disabled in terminal mode, re-enable in settings".to_string()
+                crate::t!("terminal-ui-context-disabled-terminal-mode").to_string()
             }
         }
     }
@@ -179,8 +185,6 @@ impl AtContextMenuDisabledReason {
         None
     }
 }
-
-const AT_CONTEXT_TOOLTIP: &str = "Attach context";
 
 const BLURRED_OPACITY: Opacity = 50;
 
@@ -353,7 +357,7 @@ impl UniversalDeveloperInputButtonBar {
         let at_button_view = ctx.add_typed_action_view(|_ctx| {
             ActionButton::new("", PromptIconButtonTheme::new(false))
                 .with_icon(Icon::AtSign)
-                .with_tooltip(AT_CONTEXT_TOOLTIP)
+                .with_tooltip(crate::t!("terminal-ui-attach-context"))
                 .with_size(button_size)
                 .with_disabled_theme(UDIDisabledButtonTheme)
                 .with_tooltip_alignment(TooltipAlignment::Left)
@@ -661,9 +665,9 @@ impl UniversalDeveloperInputButtonBar {
         };
 
         let tooltip = if is_reader {
-            Some("Request edit access to change input mode".to_string())
+            Some(crate::t!("terminal-ui-request-edit-to-change-input-mode").to_string())
         } else if is_agent_in_control {
-            Some("Input mode locked while agent is monitoring a command".to_string())
+            Some(crate::t!("terminal-ui-input-mode-locked-monitoring").to_string())
         } else {
             None
         };
@@ -685,7 +689,7 @@ impl UniversalDeveloperInputButtonBar {
             button.set_tooltip(
                 disable_reason
                     .map(|reason| reason.tooltip_text())
-                    .or(Some(AT_CONTEXT_TOOLTIP.to_string())),
+                    .or(Some(crate::t!("terminal-ui-attach-context").to_string())),
                 ctx,
             );
             ctx.notify();
@@ -959,7 +963,7 @@ fn build_renderable_option_config(
             },
             label: None,
             tooltip: Some(tooltip_config(
-                "Terminal",
+                crate::t!("workspace-new-session-terminal"),
                 Some(terminal_mode_tooltip_subtext(terminal_keybindings)),
                 app,
             )),
@@ -974,7 +978,7 @@ fn build_renderable_option_config(
             },
             label: None,
             tooltip: Some(tooltip_config(
-                "Agent Mode",
+                crate::t!("terminal-ui-input-agent-mode"),
                 Some(agent_mode_tooltip_subtext(terminal_keybindings)),
                 app,
             )),
@@ -989,7 +993,7 @@ fn build_renderable_option_config(
             label: Some(LabelConfig {
                 label: if !input_model.as_ref(app).is_input_type_locked() && ui_state.is_input_empty
                 {
-                    "Auto".into()
+                    crate::t!("settings-exec-profile-auto").into()
                 } else if input_model.as_ref(app).is_ai_input_enabled() {
                     "Agent".into()
                 } else {
@@ -1015,7 +1019,11 @@ fn build_renderable_option_config(
             } else {
                 theme.sub_text_color(theme.surface_1()).into_solid()
             },
-            tooltip: Some(tooltip_config("Auto Detection", Some("ESC"), app)),
+            tooltip: Some(tooltip_config(
+                crate::t!("terminal-ui-input-auto-detection"),
+                Some("ESC"),
+                app,
+            )),
             background: background.into(),
         },
     };
@@ -1107,7 +1115,7 @@ fn build_new_renderable_option_config(
                 icon_color: fg_color,
                 label: None,
                 tooltip: Some(tooltip_config(
-                    "Terminal",
+                    crate::t!("workspace-new-session-terminal"),
                     Some(terminal_mode_tooltip_subtext(terminal_keybindings)),
                     app,
                 )),
@@ -1123,7 +1131,7 @@ fn build_new_renderable_option_config(
                 icon_color: fg_color,
                 label: None,
                 tooltip: Some(tooltip_config(
-                    "Agent Mode",
+                    crate::t!("terminal-ui-input-agent-mode"),
                     Some(agent_mode_tooltip_subtext(terminal_keybindings)),
                     app,
                 )),

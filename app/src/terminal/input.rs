@@ -490,11 +490,6 @@ const TERMINAL_INPUT_PREFIX: &str = "!";
 
 const VIM_STATUS_BAR_BOTTOM_PADDING: f32 = 20.;
 
-const DYNAMIC_ENUM_GENERATE_MESSAGE: &str = "Run the following command to generate variants:";
-const DYNAMIC_ENUM_RUN_MESSAGE: &str = "Run command";
-const DYNAMIC_ENUM_PENDING_MESSAGE: &str = "Command pending...";
-const DYNAMIC_ENUM_FAILURE_MESSAGE: &str = "Command failed";
-const DYNAMIC_ENUM_NO_RESULTS_MESSAGE: &str = "Command returned no results";
 const DYNAMIC_ENUM_MENU_PADDING: f32 = 10.;
 const DYNAMIC_ENUM_MENU_HEIGHT_OFFSET: f32 = 25.;
 const DYNAMIC_ENUM_HORIZONTAL_TEXT_PADDING: f32 = 5.;
@@ -1498,6 +1493,9 @@ pub struct Input {
 
     ai_controller: ModelHandle<BlocklistAIController>,
     ai_context_model: ModelHandle<BlocklistAIContextModel>,
+    /// 分屏输入必须继续关联来源命令；连接结束后不能落回本地会话。
+    cli_subagent_pane_binding: Option<(BlockId, AIConversationId)>,
+    cli_subagent_pane_focus: Option<PaneFocusHandle>,
     ai_input_model: ModelHandle<BlocklistAIInputModel>,
     ai_action_model: ModelHandle<BlocklistAIActionModel>,
     /// The input is responsible for managing the lifetime
@@ -1790,14 +1788,14 @@ pub fn init(app: &mut AppContext) {
     app.register_editable_bindings([
         EditableBinding::new(
             "terminal:scroll_up_one_page",
-            "Scroll terminal output up one page",
+            crate::t!("keybinding-desc-terminal-scroll-up-one-page"),
             InputAction::PageUp,
         )
         .with_context_predicate(id!("Input") & !id!("IMEOpen"))
         .with_key_binding("pageup"),
         EditableBinding::new(
             "terminal:scroll_down_one_page",
-            "Scroll terminal output down one page",
+            crate::t!("keybinding-desc-terminal-scroll-down-one-page"),
             InputAction::PageDown,
         )
         .with_context_predicate(id!("Input") & !id!("IMEOpen"))
@@ -1871,7 +1869,7 @@ pub fn init(app: &mut AppContext) {
         .with_key_binding("tab"),
         EditableBinding::new(
             "workspace:trigger_external_ctrl_t_file_search",
-            "External File Search",
+            crate::t!("terminal-ui-external-file-search"),
             WorkspaceAction::TriggerExternalCtrlTFileSearch,
         )
         .with_enabled(|| FeatureFlag::ShellWidgetHandoff.is_enabled())
@@ -1879,7 +1877,7 @@ pub fn init(app: &mut AppContext) {
         .with_key_binding("ctrl-t"),
         EditableBinding::new(
             "workspace:trigger_external_alt_c_directory_search",
-            "External Directory Search",
+            crate::t!("terminal-ui-external-directory-search"),
             WorkspaceAction::TriggerExternalAltCDirectorySearch,
         )
         .with_enabled(|| FeatureFlag::ShellWidgetHandoff.is_enabled())
@@ -3002,7 +3000,7 @@ impl Input {
                     ToastStack::handle(ctx).update(ctx, |ts, ctx| {
                         ts.add_ephemeral_toast(
                             DismissibleToast::error(
-                                "Attached images were removed — the selected model does not support images.".to_string(),
+                                crate::t!("terminal-ui-model-does-not-support-images").to_string(),
                             ),
                             window_id,
                             ctx,
@@ -3288,6 +3286,8 @@ impl Input {
             prompt_type: current_prompt,
             ai_controller,
             ai_context_model,
+            cli_subagent_pane_binding: None,
+            cli_subagent_pane_focus: None,
             ai_input_model,
             ai_action_model,
             ai_follow_up_icon_mouse_state: MouseStateHandle::default(),
@@ -3727,7 +3727,8 @@ impl Input {
                             "Inline conversation menu: active conversation missing navigation data: {conversation_navigation_data:?}"
                         );
                         ctx.emit(Event::ShowToast {
-                            message: "Couldn't navigate to conversation.".to_string(),
+                            message: crate::t!("terminal-ui-conversation-navigation-failed")
+                                .to_string(),
                             flavor: ToastFlavor::Error,
                         });
                         return;
@@ -4564,7 +4565,10 @@ impl Input {
                 let window_id = ctx.window_id();
                 ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                     toast_stack.add_ephemeral_toast(
-                        DismissibleToast::error(format!("Skill not found: {}", reference)),
+                        DismissibleToast::error(crate::t!(
+                            "terminal-ui-skill-not-found",
+                            skill = reference.to_string()
+                        )),
                         window_id,
                         ctx,
                     );
@@ -4692,8 +4696,9 @@ impl Input {
             let window_id = ctx.window_id();
             let display_path = file_path.display().to_string();
             ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                let toast = DismissibleToast::default(format!(
-                    "File {display_path} already exists and will be overwritten"
+                let toast = DismissibleToast::default(crate::t!(
+                    "terminal-ui-export-file-overwrite",
+                    path = display_path
                 ));
                 toast_stack.add_ephemeral_toast(toast, window_id, ctx);
             });
@@ -4706,8 +4711,9 @@ impl Input {
                 let window_id = ctx.window_id();
                 let display_path = file_path.display().to_string();
                 ToastStack::handle(ctx).update(ctx, move |toast_stack, ctx| {
-                    let toast = DismissibleToast::default(format!(
-                        "Conversation exported to {display_path}"
+                    let toast = DismissibleToast::default(crate::t!(
+                        "terminal-ui-conversation-exported-path",
+                        path = display_path
                     ));
                     toast_stack.add_ephemeral_toast(toast, window_id, ctx);
                 });
@@ -4716,25 +4722,32 @@ impl Input {
                 // Show error toast with user-friendly message
                 let user_message = match e.kind() {
                     std::io::ErrorKind::PermissionDenied => {
-                        format!(
-                            "Permission denied writing to {}. Check file permissions.",
-                            file_path.display()
+                        crate::t!(
+                            "terminal-ui-export-permission-denied",
+                            path = file_path.display().to_string()
                         )
                     }
                     std::io::ErrorKind::NotFound => {
-                        format!(
-                            "Directory not found: {}",
-                            file_path
+                        crate::t!(
+                            "terminal-ui-directory-not-found",
+                            path = file_path
                                 .parent()
                                 .map(|p| p.display().to_string())
                                 .unwrap_or_default()
                         )
                     }
                     std::io::ErrorKind::AlreadyExists => {
-                        format!("File {} already exists", file_path.display())
+                        crate::t!(
+                            "terminal-ui-file-already-exists",
+                            path = file_path.display().to_string()
+                        )
                     }
                     _ => {
-                        format!("Failed to export to {}: {}", file_path.display(), e)
+                        crate::t!(
+                            "terminal-ui-conversation-export-failed",
+                            path = file_path.display().to_string(),
+                            error = e.to_string()
+                        )
                     }
                 };
 
@@ -4786,9 +4799,12 @@ impl Input {
             let window_id = ctx.window_id();
 
             let message = if images_removed == 1 {
-                "1 image was removed - limit is 20 per conversation.".into()
+                crate::t!("terminal-ui-image-removed-conversation-limit").into()
             } else {
-                format!("{images_removed} images were removed - limit is 20 per conversation.")
+                crate::t!(
+                    "terminal-ui-images-removed-conversation-limit",
+                    count = images_removed as i64
+                )
             };
 
             ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
@@ -4896,6 +4912,46 @@ impl Input {
 
     pub fn ai_input_model(&self) -> &ModelHandle<BlocklistAIInputModel> {
         &self.ai_input_model
+    }
+
+    pub(crate) fn bind_cli_subagent_pane(
+        &mut self,
+        block_id: BlockId,
+        conversation_id: AIConversationId,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        self.cli_subagent_pane_binding = Some((block_id, conversation_id));
+        self.agent_status_view.update(ctx, |status, ctx| {
+            status.set_cli_subagent_pane(true, ctx);
+        });
+        ctx.notify();
+    }
+
+    pub(crate) fn unbind_cli_subagent_pane(
+        &mut self,
+        block_id: &BlockId,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        if self
+            .cli_subagent_pane_binding
+            .as_ref()
+            .is_some_and(|(bound_block, _)| bound_block == block_id)
+        {
+            self.cli_subagent_pane_binding = None;
+            self.cli_subagent_pane_focus = None;
+            self.agent_status_view.update(ctx, |status, ctx| {
+                status.set_cli_subagent_pane(false, ctx);
+            });
+            ctx.notify();
+        }
+    }
+
+    pub(crate) fn is_bound_to_cli_subagent_pane(&self) -> bool {
+        self.cli_subagent_pane_binding.is_some()
+    }
+
+    pub(crate) fn set_cli_subagent_pane_focus(&mut self, focus: Option<PaneFocusHandle>) {
+        self.cli_subagent_pane_focus = focus;
     }
 
     /// Inserts a zero state prompt suggestion into the input buffer and executes the query for Agent Mode.
@@ -5035,15 +5091,15 @@ impl Input {
         ctx: &mut ViewContext<Self>,
     ) -> Result<(), String> {
         let Some(session_id) = self.active_block_session_id() else {
-            return Err("Tried to open file in code editor without a session id".to_string());
+            return Err(crate::t!("terminal-ui-open-file-missing-session-id").to_string());
         };
 
         let Some(session) = self.sessions.as_ref(ctx).get(session_id) else {
-            return Err("Tried to open file in code editor without a session".to_string());
+            return Err(crate::t!("terminal-ui-open-file-missing-session").to_string());
         };
 
         if !session.is_local() {
-            return Err("Tried to open file in code editor for a remote session".to_string());
+            return Err(crate::t!("terminal-ui-open-file-remote-session").to_string());
         }
 
         #[cfg(feature = "local_fs")]
@@ -5054,7 +5110,7 @@ impl Input {
                 .as_ref()
                 .and_then(|metadata| metadata.current_working_directory())
                 .map(std::path::PathBuf::from)
-                .ok_or("Failed to get current working directory".to_string())?;
+                .ok_or(crate::t!("terminal-ui-working-directory-unavailable").to_string())?;
             let file_path = current_dir.join(_file_name);
             // Create a CodeSource for the file
             let code_source = CodeSource::Link {
@@ -5095,11 +5151,16 @@ impl Input {
         self.focus_handle = Some(focus_handle.clone());
         let focus_model = focus_handle.focus_state_handle().clone();
         ctx.subscribe_to_model(&focus_model, move |me, _, event, ctx| {
-            if !focus_handle.is_affected(event) {
+            if !focus_handle.is_affected(event)
+                && !me
+                    .cli_subagent_pane_focus
+                    .as_ref()
+                    .is_some_and(|handle| handle.is_affected(event))
+            {
                 return;
             }
 
-            let is_focused = focus_handle.is_focused(ctx);
+            let is_focused = me.is_pane_focused(ctx);
 
             me.prompt_render_helper
                 .prompt_view()
@@ -5120,6 +5181,11 @@ impl Input {
     }
 
     fn is_pane_focused(&self, app: &AppContext) -> bool {
+        if self.ai_input_model.as_ref(app).is_ai_input_enabled() {
+            if let Some(focus) = &self.cli_subagent_pane_focus {
+                return focus.is_focused(app);
+            }
+        }
         // If the focus handle hasn't been set yet, assume we're not in a split pane and therefore focused.
         self.focus_handle.as_ref().is_none_or(|h| h.is_focused(app))
     }
@@ -6050,8 +6116,9 @@ impl Input {
                 let window_id = ctx.window_id();
                 ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                     toast_stack.add_ephemeral_toast(
-                        DismissibleToast::error(format!(
-                            "Cannot run `{truncated_command}` (command already running)."
+                        DismissibleToast::error(crate::t!(
+                            "terminal-ui-command-already-running",
+                            command = truncated_command
                         )),
                         window_id,
                         ctx,
@@ -6728,13 +6795,16 @@ impl Input {
         // Emit the a11y content as the last step so that it overwrites any of the a11y content
         // emitted by the editor (if multiple `AccessibilityContent`s are emitted within the same
         // event loop, the last one wins).
-        let mut accessibility_text = format!("Workflow command {} inserted.", &command_to_insert);
+        let mut accessibility_text = crate::t!(
+            "terminal-ui-workflow-command-inserted",
+            command = command_to_insert.as_str()
+        );
         if let Some(a11y_content) = self.selected_workflow_a11y_text(ctx) {
             let _ = write!(accessibility_text, " {a11y_content}");
         }
         ctx.emit_a11y_content(AccessibilityContent::new(
             accessibility_text,
-            "Press shift-tab to select the next workflow argument",
+            crate::t!("terminal-ui-workflow-next-argument-hint"),
             WarpA11yRole::UserAction,
         ));
 
@@ -6833,8 +6903,12 @@ impl Input {
             .as_ref()
             .and_then(|selected_workflow_state| {
                 selected_workflow_state.more_info_view.read(ctx, |view, _| {
-                    view.selected_argument()
-                        .map(|argument| format!("Selected Workflow argument {}", argument.name()))
+                    view.selected_argument().map(|argument| {
+                        crate::t!(
+                            "terminal-ui-workflow-argument-selected",
+                            argument = argument.name()
+                        )
+                    })
                 })
             })
     }
@@ -8429,7 +8503,7 @@ impl Input {
                     // don't emit a new event which would create a cycle
                     && *edit_origin != EditOrigin::SyncedTerminalInput
                     // Similarly, only emit an event from the session the user is typing in
-                    && self.focus_handle.as_ref().is_none_or(|h| h.is_focused(ctx))
+                    && self.is_pane_focused(ctx)
         {
             let buffer = self.editor.as_ref(ctx).buffer_text(ctx);
             ctx.emit(Event::SyncInput(
@@ -8681,8 +8755,10 @@ impl Input {
             ));
         }
 
-        AIAgentAttachment::PlainText(format!(
-            "Conversation: {title}\n\nConversation token: {conversation_id}"
+        AIAgentAttachment::PlainText(crate::t!(
+            "terminal-ui-conversation-token-tooltip",
+            title = title,
+            id = conversation_id.to_string()
         ))
     }
 
@@ -10182,16 +10258,29 @@ impl Input {
         // Show toast for excess images if any
         if excess_images > 0 {
             let (limit_name, limit_value) = if available_per_query < available_per_conversation {
-                ("per query", MAX_IMAGE_COUNT_FOR_QUERY)
+                (
+                    crate::t!("terminal-ui-per-query"),
+                    MAX_IMAGE_COUNT_FOR_QUERY,
+                )
             } else {
-                ("per conversation", MAX_IMAGES_PER_CONVERSATION)
+                (
+                    crate::t!("terminal-ui-per-conversation"),
+                    MAX_IMAGES_PER_CONVERSATION,
+                )
             };
 
             let message = if excess_images == 1 {
-                format!("1 image wasn't attached - limit is {limit_value} images {limit_name}.")
+                crate::t!(
+                    "terminal-ui-image-not-attached-limit",
+                    limit = limit_value as i64,
+                    scope = limit_name
+                )
             } else {
-                format!(
-                    "{excess_images} images weren't attached - limit is {limit_value} images {limit_name}."
+                crate::t!(
+                    "terminal-ui-images-not-attached-limit",
+                    count = excess_images as i64,
+                    limit = limit_value as i64,
+                    scope = limit_name
                 )
             };
             self.show_image_paste_error(ctx, message);
@@ -12082,14 +12171,14 @@ impl Input {
                     if !skipped_files.is_empty() {
                         let window_id = ctx.window_id();
                         let message = if skipped_files.len() == 1 {
-                            format!(
-                                "{} was not attached — exceeds 10MB limit.",
-                                skipped_files[0]
+                            crate::t!(
+                                "terminal-ui-file-not-attached-size-limit",
+                                file = skipped_files[0].as_str()
                             )
                         } else {
-                            format!(
-                                "{} files were not attached — exceed 10MB limit.",
-                                skipped_files.len()
+                            crate::t!(
+                                "terminal-ui-files-not-attached-size-limit",
+                                count = skipped_files.len() as i64
                             )
                         };
                         ToastStack::handle(ctx).update(ctx, |ts, ctx| {
@@ -12591,6 +12680,26 @@ impl Input {
         zero_state_prompt_suggestion_type: Option<ZeroStatePromptSuggestionType>,
         ctx: &mut ViewContext<Self>,
     ) {
+        let pane_conversation_id =
+            if let Some((block_id, conversation_id)) = &self.cli_subagent_pane_binding {
+                let is_current = {
+                    let model = self.model.lock();
+                    let block = model.block_list().active_block();
+                    !model.is_read_only()
+                        && block.id() == block_id
+                        && block.is_active_and_long_running()
+                        && block.agent_interaction_metadata().is_some_and(|metadata| {
+                            metadata.conversation_id() == conversation_id
+                                && metadata.subagent_task_id().is_some()
+                        })
+                };
+                if !is_current {
+                    return;
+                }
+                Some(*conversation_id)
+            } else {
+                None
+            };
         self.editor.update(ctx, |editor, ctx| {
             editor.abort_attached_images_future_handle(ctx);
         });
@@ -12599,6 +12708,7 @@ impl Input {
         // this query triggers entering the agent view.
         if FeatureFlag::AgentView.is_enabled()
             && !self.agent_view_controller.as_ref(ctx).is_active()
+            && pane_conversation_id.is_none()
         {
             let prompt = self.editor.as_ref(ctx).buffer_text(ctx);
             let prompt = prompt.trim().to_owned();
@@ -12672,11 +12782,11 @@ impl Input {
             model.handle_input_buffer_submitted(ctx);
         });
 
-        if let Some(conversation_id) = self
-            .ai_context_model
-            .as_ref(ctx)
-            .selected_conversation_id(ctx)
-        {
+        if let Some(conversation_id) = pane_conversation_id.or_else(|| {
+            self.ai_context_model
+                .as_ref(ctx)
+                .selected_conversation_id(ctx)
+        }) {
             self.ai_controller.update(ctx, move |controller, ctx| {
                 controller.send_user_query_in_conversation(ai_query, conversation_id, None, ctx)
             });
@@ -14002,7 +14112,8 @@ impl TypedActionView for Input {
                     ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                         toast_stack.add_ephemeral_toast(
                             DismissibleToast::error(
-                                "Cannot start a new conversation while agent is monitoring a command.".to_string()
+                                crate::t!("command-palette-toast-cannot-start-new-conversation")
+                                    .to_string(),
                             ),
                             window_id,
                             ctx,

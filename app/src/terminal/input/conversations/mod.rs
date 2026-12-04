@@ -45,7 +45,7 @@ impl InlineMenuAction for AcceptConversation {
 
         if let Some(item) = inline_menu_model.selected_item() {
             let data = &item.navigation_data;
-            let text = " continue in this pane";
+            let text = crate::t!("terminal-ui-continue-in-current-pane");
             let navigation_data = data.clone();
             items.push(MessageItem::clickable(
                 vec![
@@ -78,7 +78,7 @@ impl InlineMenuAction for AcceptConversation {
                     background_color: Some(ColorU::transparent_black()),
                 },
                 MessageItem::Text {
-                    content: " continue in this pane".into(),
+                    content: crate::t!("terminal-ui-continue-in-current-pane").into(),
                     color: Some(disabled_color),
                 },
             ]);

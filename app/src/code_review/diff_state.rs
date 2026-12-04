@@ -56,8 +56,6 @@ cfg_if::cfg_if! {
 #[cfg(all(feature = "local_fs", feature = "local_tty"))]
 use crate::terminal::local_shell::LocalShellState;
 
-const UNCOMMITTED_CHANGES: &str = "Uncommitted changes";
-
 /// Represents a parsed unified diff header
 /// Format: @@ -old_start,old_count +new_start,new_count @@ [optional context]
 #[derive(Clone, Debug, PartialEq)]
@@ -2884,7 +2882,7 @@ impl DiffStateModel {
     }
 
     fn changes_vs_head_label(&self) -> String {
-        UNCOMMITTED_CHANGES.to_string()
+        crate::t!("ai-context-diffset-uncommitted-changes").to_string()
     }
 
     pub fn label_text(&self, mode: DiffMode) -> String {

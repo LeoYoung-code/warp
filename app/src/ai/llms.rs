@@ -61,15 +61,15 @@ pub enum DisableReason {
 
 impl DisableReason {
     /// Returns a user-facing tooltip explaining why the model is disabled.
-    pub fn tooltip_text(&self) -> &'static str {
+    pub fn tooltip_text(&self) -> String {
         match self {
-            DisableReason::AdminDisabled => "This model has been disabled by your team admin.",
-            DisableReason::OutOfRequests => "Please upgrade your plan to make more requests.",
+            DisableReason::AdminDisabled => crate::t!("ai-ui-model-disabled-by-admin"),
+            DisableReason::OutOfRequests => crate::t!("ai-ui-upgrade-for-more-requests"),
             DisableReason::ProviderOutage => {
-                "This model is temporarily unavailable due to a provider outage."
+                crate::t!("ai-ui-model-provider-outage")
             }
-            DisableReason::RequiresUpgrade => "Please upgrade your plan to access this model.",
-            DisableReason::Unavailable => "This model is unavailable.",
+            DisableReason::RequiresUpgrade => crate::t!("ai-ui-upgrade-for-model"),
+            DisableReason::Unavailable => crate::t!("ai-ui-model-unavailable"),
         }
     }
 }

@@ -34,7 +34,8 @@ impl ReviewComment {
                 let file_name = file_path
                     .file_name()
                     .and_then(|name| name.to_str())
-                    .unwrap_or("Invalid File Name");
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| crate::t!("ai-ui-invalid-file-name"));
                 let display_line = line_number + 1;
                 format!("{file_name}:{display_line}")
             }
@@ -42,14 +43,15 @@ impl ReviewComment {
                 let file_name = file_path
                     .file_name()
                     .and_then(|name| name.to_str())
-                    .unwrap_or("Invalid File Name");
-                file_name.to_string()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| crate::t!("ai-ui-invalid-file-name"));
+                file_name
             }
             (None, _) => self
                 .head_title
                 .as_ref()
                 .cloned()
-                .unwrap_or_else(|| "Review Comment".to_string()),
+                .unwrap_or_else(|| crate::t!("ai-ui-review-comment")),
         }
     }
 }

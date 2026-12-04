@@ -17,6 +17,7 @@ pub mod fonts;
 pub mod image_cache;
 pub mod integration;
 pub mod keymap;
+mod localization;
 pub mod modals;
 pub mod notification;
 pub mod platform;
@@ -42,6 +43,7 @@ pub use assets::AssetProvider;
 pub use clipboard::Clipboard;
 pub use elements::Element;
 pub use event::Event;
+pub use localization::{localized_ui, set_ui_localizer};
 pub use pathfinder_color as color;
 pub use pathfinder_geometry as geometry;
 pub use presenter::{

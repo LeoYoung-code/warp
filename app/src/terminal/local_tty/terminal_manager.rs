@@ -424,7 +424,7 @@ impl TerminalManager {
                 log::error!("Could not compute fallback shell");
                 self.view.update(ctx, |terminal_view, ctx| {
                     terminal_view.on_pty_spawn_failed(
-                        anyhow::Error::msg("Could not find a fallback shell. If you have PowerShell or WSL installed, please file an issue."),
+                        anyhow::Error::msg(crate::t!("terminal-ui-fallback-shell-not-found")),
                         ctx,
                     );
                 });

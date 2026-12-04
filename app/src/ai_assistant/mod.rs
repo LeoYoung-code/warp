@@ -21,7 +21,10 @@ mod test_util;
 pub const PROMPT_CHARACTER_LIMIT: usize = 1000;
 
 pub const AI_ASSISTANT_FEATURE_NAME: &str = "Zap AI";
-pub const ASK_AI_ASSISTANT_TEXT: &str = "Ask Zap AI";
+
+pub fn ask_ai_assistant_text() -> String {
+    crate::t!("menu-block-ask-warp-ai")
+}
 
 pub const AI_ASSISTANT_SVG_PATH: &str = "bundled/svg/ai-assistant.svg";
 

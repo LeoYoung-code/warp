@@ -5017,7 +5017,7 @@ impl EditorView {
                             ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                                 toast_stack.add_ephemeral_toast(
                                     DismissibleToast::error(
-                                        "The selected model does not support images as context."
+                                        crate::t!("app-ui-the-selected-model-does-not-support-images-as-context")
                                             .to_string(),
                                     ),
                                     window_id,
@@ -5123,7 +5123,10 @@ impl EditorView {
                 ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                     toast_stack.add_ephemeral_toast(
                         DismissibleToast::error(
-                            "The selected model does not support images as context".to_owned(),
+                            crate::t!(
+                                "app-ui-the-selected-model-does-not-support-images-as-context"
+                            )
+                            .to_owned(),
                         ),
                         window_id,
                         ctx,
@@ -5238,7 +5241,10 @@ impl EditorView {
                 ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                     toast_stack.add_ephemeral_toast(
                         DismissibleToast::error(
-                            "The selected model does not support images as context".to_owned(),
+                            crate::t!(
+                                "app-ui-the-selected-model-does-not-support-images-as-context"
+                            )
+                            .to_owned(),
                         ),
                         window_id,
                         ctx,

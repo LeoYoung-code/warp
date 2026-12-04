@@ -10,11 +10,6 @@ use crate::ui_components::dialog::{dialog_styles, Dialog};
 use warpui::elements::{Container, MouseStateHandle, Text};
 use warpui::ui_components::components::UiComponent;
 
-const EDIT_ANYWAY_CTA_LABEL: &str = "Edit anyway";
-const EDIT_ANYWAY_TEXT: &str =
-    "If you take edit controls, the current editor will be forced into view mode";
-const CURRENTLY_EDITED_LABEL: &str = "This notebook is currently being edited";
-
 #[derive(Default)]
 struct MouseStateHandles {
     close_button: MouseStateHandle,
@@ -52,13 +47,19 @@ impl GrabEditAccessModal {
         let theme = appearance.theme();
         let ui_builder = appearance.ui_builder();
 
-        let description = Text::new(EDIT_ANYWAY_TEXT, appearance.ui_font_family(), 13.)
-            .with_style(Properties {
-                style: Style::Normal,
-                weight: Weight::Bold,
-            })
-            .with_color(theme.active_ui_text_color().into())
-            .finish();
+        let description = Text::new(
+            crate::t!(
+                "app-ui-if-you-take-edit-controls-the-current-editor-will-be-forced-into-view-mode"
+            ),
+            appearance.ui_font_family(),
+            13.,
+        )
+        .with_style(Properties {
+            style: Style::Normal,
+            weight: Weight::Bold,
+        })
+        .with_color(theme.active_ui_text_color().into())
+        .finish();
 
         let close_button = close_button(appearance, self.mouse_state_handles.close_button.clone())
             .build()
@@ -67,7 +68,7 @@ impl GrabEditAccessModal {
             .finish();
 
         Dialog::new(
-            CURRENTLY_EDITED_LABEL.to_string(),
+            crate::t!("app-ui-this-notebook-is-currently-being-edited").to_string(),
             None,
             dialog_styles(appearance),
         )
@@ -97,7 +98,7 @@ impl GrabEditAccessModal {
                     ButtonVariant::Warn,
                     self.mouse_state_handles.edit_anyway_button.clone(),
                 )
-                .with_text_label(EDIT_ANYWAY_CTA_LABEL.to_string())
+                .with_text_label(crate::t!("app-ui-edit-anyway").to_string())
                 .build()
                 .on_click(|ctx, _, _| {
                     ctx.dispatch_typed_action(GrabEditAccessModalAction::GrabEditAccess)

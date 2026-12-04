@@ -234,7 +234,10 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
     );
     ToggleSettingActionPair::add_toggle_setting_action_pairs_as_bindings(
         vec![ToggleSettingActionPair::custom(
-            SettingActionPairDescriptions::new("Show agent tips", "Hide agent tips"),
+            SettingActionPairDescriptions::new(
+                &crate::t!("settings-ai-show-agent-tips"),
+                &crate::t!("app-ui-hide-agent-tips"),
+            ),
             builder(SettingsAction::AI(
                 AISettingsPageAction::ToggleShowAgentTips,
             )),
@@ -301,8 +304,8 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
     ToggleSettingActionPair::add_toggle_setting_action_pairs_as_bindings(
         vec![ToggleSettingActionPair::custom(
             SettingActionPairDescriptions::new(
-                "Show \"Use Agent\" footer",
-                "Hide \"Use Agent\" footer",
+                &crate::t!("settings-ai-show-use-agent-footer"),
+                &crate::t!("app-ui-hide-use-agent-footer"),
             ),
             builder(SettingsAction::AI(
                 AISettingsPageAction::ToggleUseAgentToolbar,
@@ -874,7 +877,7 @@ impl AISettingsPageView {
                         .display_name();
                     me.voice_input_toggle_key_dropdown
                         .update(ctx, |dropdown, ctx| {
-                            dropdown.set_selected_by_name(current_value, ctx)
+                            dropdown.set_selected_by_name(&current_value, ctx)
                         });
                 }
                 AISettingsChangedEvent::AgentModeCommandExecutionAllowlist { .. } => {
@@ -4554,7 +4557,7 @@ impl AgentsWidget {
         let max = cw.max;
 
         let label = Container::new(render_body_item_label::<AISettingsPageAction>(
-            "Context window (tokens)".to_string(),
+            crate::t!("app-ui-context-window-tokens").to_string(),
             None,
             None,
             LocalOnlyIconState::Hidden,
@@ -4802,7 +4805,7 @@ impl AgentsWidget {
         &self,
         header_text: &str,
         header_icon: Icon,
-        permission_description: &'static str,
+        permission_description: String,
         dropdown_menu: &ViewHandle<Dropdown<AISettingsPageAction>>,
         ai_settings: &AISettings,
         appearance: &Appearance,
@@ -5066,15 +5069,15 @@ impl AgentsWidget {
         let subtext = {
             let subtext_fragments = vec![
                 FormattedTextFragment::plain_text(
-                    "You haven't added any MCP servers yet. Once you do, you'll be able to control how much autonomy the Zap Agent has when interacting with them. ",
+                    crate::t!("app-ui-you-haven-t-added-any-mcp-servers-yet-once-you-do-you-ll-be-able-to-control"),
                 ),
                 FormattedTextFragment::hyperlink_action(
                     crate::t!("settings-ai-add-server"),
                     AISettingsPageAction::OpenMCPServerCollection,
                 ),
-                FormattedTextFragment::plain_text(" or "),
+                FormattedTextFragment::plain_text(crate::t!("app-ui-or")),
                 FormattedTextFragment::hyperlink(
-                    "learn more about MCPs.",
+                    crate::t!("app-ui-learn-more-about-mcps"),
                     "",
                 ),
             ];
@@ -5383,9 +5386,11 @@ impl AIInputWidget {
             static AUTODETECTION_DESCRIPTION_FRAGMENTS: LazyLock<Vec<FormattedTextFragment>> =
                 LazyLock::new(|| {
                     vec![
-                        FormattedTextFragment::plain_text("Encountered an incorrect detection? "),
+                        FormattedTextFragment::plain_text(crate::t!(
+                            "app-ui-encountered-an-incorrect-detection"
+                        )),
                         FormattedTextFragment::hyperlink(
-                            "Let us know",
+                            crate::t!("settings-ai-let-us-know"),
                             "https://warpdotdev.typeform.com/to/offrTIpq",
                         ),
                     ]
@@ -5441,13 +5446,13 @@ impl AIInputWidget {
             > = LazyLock::new(|| {
                 vec![
                     FormattedTextFragment::plain_text(
-                        "Enabling natural language detection will detect when natural language is written in the terminal input, and then automatically switch to Agent Mode for AI queries.",
+                        crate::t!("app-ui-enabling-natural-language-detection-will-detect-when-natural-language-is-wri"),
                     ),
                     FormattedTextFragment::plain_text(
-                        " Encountered an incorrect input detection? ",
+                        crate::t!("app-ui-encountered-an-incorrect-input-detection"),
                     ),
                     FormattedTextFragment::hyperlink(
-                        "Let us know",
+                        crate::t!("settings-ai-let-us-know"),
                         "https://warpdotdev.typeform.com/to/offrTIpq",
                     ),
                 ]
@@ -5555,8 +5560,7 @@ impl SettingsWidget for MCPServersWidget {
 
         let mcp_description = vec![
             FormattedTextFragment::plain_text(
-                "Add MCP servers to extend the Zap Agent's capabilities. \
-            MCP servers expose data sources or tools to agents through a standardized interface, essentially acting like plugins. ",
+                crate::t!("app-ui-add-mcp-servers-to-extend-the-zap-agent-s-capabilities-mcp-servers-expose-da"),
             ),
             FormattedTextFragment::hyperlink(
                 crate::t!("common-learn-more"),
@@ -5605,10 +5609,10 @@ impl SettingsWidget for MCPServersWidget {
                         > = LazyLock::new(|| {
                             vec![
                                 FormattedTextFragment::plain_text(
-                                    "Automatically detect and spawn MCP servers from globally-scoped third-party AI agent configuration files (e.g. in your home directory). Servers detected inside a repository are never spawned automatically and must be enabled individually from the MCP settings page. ",
+                                    crate::t!("app-ui-automatically-detect-and-spawn-mcp-servers-from-globally-scoped-third-party"),
                                 ),
                                 FormattedTextFragment::hyperlink(
-                                    "See supported providers.",
+                                    crate::t!("settings-ai-file-based-mcp-supported-providers"),
                                     "",
                                 ),
                             ]
@@ -5831,7 +5835,7 @@ impl VoiceWidget {
 
         let voice_input_description_text_fragments = vec![
             FormattedTextFragment::plain_text(
-                "Voice input allows you to control Zap by speaking directly to your terminal (powered by ",
+                crate::t!("app-ui-voice-input-allows-you-to-control-zap-by-speaking-directly-to-your-terminal"),
             ),
             FormattedTextFragment::hyperlink("Wispr Flow", WISPR_FLOW_URL),
             FormattedTextFragment::plain_text(")."),
@@ -6119,13 +6123,13 @@ impl SettingsWidget for CLIAgentWidget {
         );
 
         let description_fragments = vec![
-            FormattedTextFragment::plain_text(
-                "Show a toolbar with quick actions when running coding agents like ",
-            ),
+            FormattedTextFragment::plain_text(crate::t!(
+                "app-ui-show-a-toolbar-with-quick-actions-when-running-coding-agents-like"
+            )),
             FormattedTextFragment::inline_code("claude"),
             FormattedTextFragment::plain_text(", "),
             FormattedTextFragment::inline_code("codex"),
-            FormattedTextFragment::plain_text(", or "),
+            FormattedTextFragment::plain_text(crate::t!("app-ui-or")),
             FormattedTextFragment::inline_code("gemini"),
             FormattedTextFragment::plain_text("."),
         ];

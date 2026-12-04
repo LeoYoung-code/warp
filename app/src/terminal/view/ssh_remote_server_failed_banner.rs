@@ -14,10 +14,6 @@ use warpui::{
 
 use crate::{terminal::model::session::SessionId, ui_components::icons::Icon, Appearance};
 
-const BANNER_BODY: &str =
-    "While advanced features like file browsing and code review are currently \
-    disabled, the rest of your Warpified experience is fully available.";
-
 #[derive(Clone, Debug)]
 pub enum SshRemoteServerFailedBannerAction {
     Dismiss,
@@ -36,23 +32,23 @@ pub enum SshRemoteServerFailureKind {
 }
 
 impl SshRemoteServerFailureKind {
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Self::BinaryCheck => "SSH extension couldn't be verified",
-            Self::BinaryInstall => "SSH extension couldn't be installed",
-            Self::Launch => "SSH extension couldn't be started",
+            Self::BinaryCheck => crate::t!("terminal-ui-ssh-extension-verification-failed"),
+            Self::BinaryInstall => crate::t!("terminal-ui-ssh-extension-installation-failed"),
+            Self::Launch => crate::t!("terminal-ui-ssh-extension-launch-failed"),
         }
     }
 
-    fn description(self) -> &'static str {
+    fn description(self) -> String {
         match self {
             Self::BinaryCheck => {
-                "The SSH extension binary could not be verified on the remote host."
+                crate::t!("terminal-ui-ssh-extension-verification-description")
             }
             Self::BinaryInstall => {
-                "The binary could not be written or executed on the remote host."
+                crate::t!("terminal-ui-ssh-extension-installation-description")
             }
-            Self::Launch => "The SSH extension could not be started on the remote host.",
+            Self::Launch => crate::t!("terminal-ui-ssh-extension-launch-description"),
         }
     }
 }
@@ -110,7 +106,10 @@ impl View for SshRemoteServerFailedBanner {
             .with_color(fg_color)
             .finish();
 
-        let body_text = format!("{} {BANNER_BODY}", self.kind.description());
+        let body_text = crate::t!(
+            "terminal-ui-ssh-extension-unavailable-body",
+            reason = self.kind.description()
+        );
         let body = Text::new(body_text, appearance.ui_font_family(), small_font_size)
             .soft_wrap(true)
             .with_color(muted_color)
@@ -126,7 +125,10 @@ impl View for SshRemoteServerFailedBanner {
             let error_text_color = theme.ansi_fg_red();
 
             let error_text = Text::new(
-                format!("ERROR: {trimmed_error}"),
+                crate::t!(
+                    "terminal-ui-ssh-extension-error-detail",
+                    error = trimmed_error
+                ),
                 appearance.ui_font_family(),
                 small_font_size,
             )

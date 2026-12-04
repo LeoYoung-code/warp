@@ -103,7 +103,7 @@ impl AmbientAgentEntryBlock {
         ai_context_model
             .selected_conversation(app)
             .and_then(|c| c.title())
-            .unwrap_or_else(|| "New agent".to_owned())
+            .unwrap_or_else(|| crate::t!("agent-management-new-agent").to_owned())
     }
 
     fn ambient_agent_view_model<'a>(&self, app: &'a AppContext) -> &'a AmbientAgentViewModel {
@@ -114,14 +114,16 @@ impl AmbientAgentEntryBlock {
     }
 
     /// Gets the detail text to display based on the ambient agent status.
-    fn detail_text(&self, app: &AppContext) -> Option<&'static str> {
+    fn detail_text(&self, app: &AppContext) -> Option<String> {
         match self.ambient_agent_view_model(app).status() {
             Status::NotAmbientAgent | Status::Setup | Status::Composing => None,
-            Status::WaitingForSession { .. } => Some("Starting environment..."),
-            Status::AgentRunning => Some("Agent is working on task"),
-            Status::Failed { .. } => Some("Agent failed"),
-            Status::NeedsGithubAuth { .. } => Some("Authentication required"),
-            Status::Cancelled { .. } => Some("Cancelled"),
+            Status::WaitingForSession { .. } => Some(crate::t!("terminal-ui-starting-environment")),
+            Status::AgentRunning => Some(crate::t!("terminal-ui-agent-working")),
+            Status::Failed { .. } => Some(crate::t!("terminal-ui-agent-failed")),
+            Status::NeedsGithubAuth { .. } => {
+                Some(crate::t!("terminal-ui-authentication-required"))
+            }
+            Status::Cancelled { .. } => Some(crate::t!("sftp-transfer-status-cancelled")),
         }
     }
 

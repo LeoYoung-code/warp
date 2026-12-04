@@ -47,12 +47,6 @@ pub const FIND_EDITOR_BORDER_RADIUS: f32 = 6.;
 const FIND_EDITOR_BORDER_WIDTH: f32 = 1.;
 const FIND_EDITOR_ROW_SPACING: f32 = 4.;
 
-pub const REGEX_TOGGLE_TOOLTIP: &str = "Regex toggle";
-pub const CASE_SENSITIVE_TOOLTIP: &str = "Case sensitive search";
-pub const PRESERVE_CASE_TOOLTIP: &str = "Preserve case";
-pub const FIND_PLACEHOLDER_TEXT: &str = "Find";
-pub const REPLACE_PLACEHOLDER_TEXT: &str = "Replace";
-
 #[derive(Default)]
 struct ButtonMouseStates {
     match_up: MouseStateHandle,
@@ -141,7 +135,7 @@ impl CodeEditorFind {
                 },
                 ctx,
             );
-            editor.set_placeholder_text(FIND_PLACEHOLDER_TEXT, ctx);
+            editor.set_placeholder_text(crate::t!("app-ui-find"), ctx);
             editor
         });
 
@@ -158,7 +152,7 @@ impl CodeEditorFind {
                 },
                 ctx,
             );
-            replace_editor.set_placeholder_text(REPLACE_PLACEHOLDER_TEXT, ctx);
+            replace_editor.set_placeholder_text(crate::t!("app-ui-replace"), ctx);
             replace_editor
         });
 
@@ -747,7 +741,7 @@ impl CodeEditorFind {
             self.button_mouse_states.toggle_regex_search.clone(),
             FindAction::ToggleRegexSearch,
             editor_height,
-            Some(REGEX_TOGGLE_TOOLTIP),
+            Some(&crate::t!("app-ui-regex-toggle")),
             ICON_PADDING,
         );
         let case_sensitive_icon = Container::new(
@@ -759,7 +753,7 @@ impl CodeEditorFind {
                     self.button_mouse_states.toggle_case_sensitivity.clone(),
                     FindAction::ToggleCaseSensitivity,
                     editor_height,
-                    Some(CASE_SENSITIVE_TOOLTIP),
+                    Some(&crate::t!("app-ui-case-sensitive-search")),
                     ICON_PADDING,
                 ),
                 "case_sensitive_button",
@@ -860,7 +854,7 @@ impl CodeEditorFind {
             self.button_mouse_states.toggle_preserve_case.clone(),
             FindAction::TogglePreserveCase,
             editor_height,
-            Some(PRESERVE_CASE_TOOLTIP),
+            Some(&crate::t!("app-ui-preserve-case")),
             ICON_PADDING,
         );
         replace_editor_row.add_child(preserve_case_icon);

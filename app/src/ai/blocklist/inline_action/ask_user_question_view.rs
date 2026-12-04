@@ -755,7 +755,7 @@ impl AskUserQuestionView {
             ctx,
         );
         let skip_button = CompactibleActionButton::new(
-            "Skip all".to_string(),
+            crate::t!("ai-ui-skip-all"),
             Some(KeystrokeSource::Fixed(CTRL_C_KEYSTROKE.clone())),
             ButtonSize::InlineActionHeader,
             AskUserQuestionViewAction::SkipAll,
@@ -764,7 +764,7 @@ impl AskUserQuestionView {
             ctx,
         );
         let next_button = CompactibleActionButton::new(
-            "Next".to_string(),
+            crate::t!("common-next"),
             Some(KeystrokeSource::Fixed(
                 Keystroke::parse("enter").expect("keystroke should parse"),
             )),
@@ -1185,7 +1185,7 @@ impl AskUserQuestionView {
         let current = self.session.current()?;
         let mut question_text = current.question.question.clone();
         if current.question.is_multiselect() {
-            question_text.push_str(" (select all that apply)");
+            question_text.push_str(&crate::t!("ai-ui-select-all-that-apply"));
         }
         let has_nav_footer = self.session.has_multiple_questions();
         let container_height = ask_user_question_container_height(
@@ -1207,7 +1207,7 @@ impl AskUserQuestionView {
                 .finish(),
         );
         content.add_child(
-            HeaderConfig::new("Agent questions", app)
+            HeaderConfig::new(crate::t!("ai-ui-agent-questions"), app)
                 .with_icon(yellow_stop_icon(appearance))
                 .with_corner_radius_override(CornerRadius::with_top(Radius::Pixels(8.)))
                 .render_header(app, Some(header_right.finish())),

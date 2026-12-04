@@ -95,10 +95,10 @@ impl WarpifyBannerState {
         self.mode.is_ssh()
     }
 
-    pub fn title(&self) -> &str {
+    pub fn title(&self) -> String {
         match &self.mode {
-            WarpificationMode::Ssh { .. } => "Warpify SSH session",
-            WarpificationMode::Subshell { .. } => "Warpify subshell",
+            WarpificationMode::Ssh { .. } => crate::t!("terminal-ui-warpify-ssh-session"),
+            WarpificationMode::Subshell { .. } => crate::t!("terminal-warpify-subshell"),
         }
     }
 

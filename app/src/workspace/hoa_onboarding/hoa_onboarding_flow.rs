@@ -427,7 +427,7 @@ impl HoaOnboardingFlow {
             .finish();
 
         let checkbox_label = Text::new_inline(
-            "Switch back to horizontal tabs".to_string(),
+            crate::t!("app-ui-switch-back-to-horizontal-tabs").to_string(),
             appearance.ui_font_family(),
             12.,
         )
@@ -458,7 +458,7 @@ impl HoaOnboardingFlow {
 
     fn render_inbox_callout(&self, appearance: &Appearance) -> Box<dyn Element> {
         let title = Text::new(
-            "Meet your new agent inbox",
+            crate::t!("app-ui-meet-your-new-agent-inbox"),
             appearance.ui_font_family(),
             16.,
         )
@@ -478,7 +478,7 @@ impl HoaOnboardingFlow {
 
         let formatted = FormattedText::new([FormattedTextLine::Line(vec![
             FormattedTextFragment::plain_text(
-                "Zap pipes through notifications from any CLI coding agent into a unified notification center that works across all coding agents and harnesses. ",
+                crate::t!("app-ui-zap-pipes-through-notifications-from-any-cli-coding-agent-into-a-unified-not"),
             ),
             learn_more_fragment,
         ])]);

@@ -52,7 +52,6 @@ use crate::{
 use super::theme;
 
 // All units in px
-const THEME_CHOOSER_TITLE: &str = "Themes";
 const CLOSE_BUTTON_MARGIN_RIGHT: f32 = 6.;
 const THEME_NAME_FONT_SIZE: f32 = 14.;
 const TITLE_MARGIN: f32 = 12.;
@@ -703,7 +702,7 @@ impl ThemeChooser {
                     Align::new(
                         appearance
                             .ui_builder()
-                            .span(THEME_CHOOSER_TITLE.to_string())
+                            .span(crate::t!("settings-appearance-category-themes").to_string())
                             .with_style(UiComponentStyles {
                                 font_family_id: Some(appearance.ui_font_family()),
                                 font_size: Some(appearance.ui_font_heading_3()),

@@ -52,7 +52,7 @@ impl InlineMenuAction for AcceptRepo {
                         background_color: bg_color_override_for_shortcuts_and_commands,
                     },
                     MessageItem::Text {
-                        content: " cd to repo".into(),
+                        content: crate::t!("terminal-ui-change-to-repository").into(),
                         color: color_override_for_shortcuts_and_commands,
                     },
                 ],

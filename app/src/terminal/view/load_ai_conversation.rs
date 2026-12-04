@@ -36,7 +36,7 @@ use crate::ai::agent::{
     AIAgentAction, AIAgentActionType, AIAgentOutputMessage, AIAgentOutputMessageType,
     CreateDocumentsResult, EditDocumentsResult,
 };
-use crate::ai::ai_document_view::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use crate::ai::ai_document_view::default_planning_document_title;
 use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::{
     ai::{
@@ -409,9 +409,9 @@ impl TerminalView {
                                                 let title = document_titles
                                                     .get(index)
                                                     .cloned()
-                                                    .unwrap_or_else(|| {
-                                                        DEFAULT_PLANNING_DOCUMENT_TITLE.to_string()
-                                                    });
+                                                    .unwrap_or_else(
+                                                        default_planning_document_title,
+                                                    );
 
                                                 doc_model.restore_document(
                                                     doc_context.document_id,
@@ -917,18 +917,22 @@ impl TerminalView {
 
         match &restore_context_state {
             RestorationDirState::MissingOriginalDir => {
-                items.push(MessageItem::text(
-                    "couldn't find original conversation directory ",
-                ));
+                items.push(MessageItem::text(crate::t!(
+                    "terminal-ui-original-conversation-directory-missing"
+                )));
                 items.push(open_repo_hint.clone());
-                items.push(MessageItem::text(" change repos"));
+                items.push(MessageItem::text(crate::t!(
+                    "terminal-ui-change-repositories"
+                )));
             }
             RestorationDirState::NeedsCd { .. } => {
-                items.push(MessageItem::text(
-                    "changed directory to continue conversation ",
-                ));
+                items.push(MessageItem::text(crate::t!(
+                    "terminal-ui-changed-directory-to-continue"
+                )));
                 items.push(open_repo_hint.clone());
-                items.push(MessageItem::text(" change repos"));
+                items.push(MessageItem::text(crate::t!(
+                    "terminal-ui-change-repositories"
+                )));
             }
             RestorationDirState::Unchanged => {}
         }

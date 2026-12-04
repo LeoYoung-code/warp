@@ -124,41 +124,40 @@ impl fmt::Display for LegacyToTemplatableMCPConversionError {
 fn error_to_user_message(error: &rmcp::RmcpError) -> String {
     match error {
         rmcp::RmcpError::ClientInitialize(err) => {
-            format!("Failed to initialize client: {}", err)
+            crate::t!("ai-ui-mcp-client-init-failed", error = err.to_string())
         }
         rmcp::RmcpError::ServerInitialize(err) => {
-            format!("Failed to initialize server: {}", err)
+            crate::t!("ai-ui-mcp-server-init-failed", error = err.to_string())
         }
         rmcp::RmcpError::TransportCreation { error, .. } => {
-            format!("Failed to establish connection: {}", error)
+            crate::t!("ai-ui-mcp-connection-failed", error = error.to_string())
         }
         rmcp::RmcpError::Runtime(err) => {
-            format!("Runtime error: {}", err)
+            crate::t!("ai-ui-mcp-runtime-error", error = err.to_string())
         }
         rmcp::RmcpError::Service(err) => match err {
             rmcp::ServiceError::McpError(_) => {
-                "Server returned an error. Please check server logs for details.".to_string()
+                crate::t!("ai-ui-mcp-server-returned-error")
             }
             rmcp::ServiceError::TransportSend(_) => {
-                "Failed to send data to server. Connection may have been lost.".to_string()
+                crate::t!("ai-ui-mcp-send-failed")
             }
             rmcp::ServiceError::TransportClosed => {
-                "Connection closed unexpectedly. The server may have crashed.".to_string()
+                crate::t!("ai-ui-mcp-connection-closed")
             }
             rmcp::ServiceError::UnexpectedResponse => {
-                "Server sent an unexpected response. The server may be incompatible.".to_string()
+                crate::t!("ai-ui-mcp-unexpected-response")
             }
-            rmcp::ServiceError::Cancelled { reason } => format!(
-                "Operation was cancelled with reason: {}",
-                reason.clone().unwrap_or("Unknown reason".to_string())
+            rmcp::ServiceError::Cancelled { reason } => crate::t!(
+                "ai-ui-mcp-operation-cancelled",
+                reason = reason
+                    .clone()
+                    .unwrap_or_else(|| crate::t!("ai-ui-unknown-reason"))
             ),
             rmcp::ServiceError::Timeout { timeout } => {
-                format!(
-                    "Connection timed out after {} seconds. The server may be unresponsive.",
-                    timeout.as_secs()
-                )
+                crate::t!("ai-ui-mcp-connection-timeout", seconds = timeout.as_secs())
             }
-            _ => format!("Service error: {}", err),
+            _ => crate::t!("ai-ui-mcp-service-error", error = err.to_string()),
         },
     }
 }
@@ -743,10 +742,7 @@ impl TemplatableMCPServerManager {
                 if let Some(window_id) = WindowManager::as_ref(ctx).active_window() {
                     ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                         toast_stack.add_ephemeral_toast(
-                            DismissibleToast::error(
-                                "PATH required to launch MCP server. Please open a new terminal session to autopopulate PATH."
-                                    .to_string(),
-                            ),
+                            DismissibleToast::error(crate::t!("ai-ui-mcp-path-required")),
                             window_id,
                             ctx,
                         );

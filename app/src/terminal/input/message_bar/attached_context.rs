@@ -58,17 +58,20 @@ impl<Args: AttachedContextArgs + Copy> MessageProvider<Args> for AttachedBlocksM
             .map(|cmd| truncated_command_for_block(&cmd))?;
 
         let message_text = if context_block_ids.len() == 1 {
-            format!("`{}` attached as context", block_command)
+            crate::t!(
+                "terminal-ui-command-attached-context",
+                command = block_command
+            )
         } else if context_block_ids.len() == 2 {
-            format!(
-                "`{}` and 1 other command attached as context",
-                block_command
+            crate::t!(
+                "terminal-ui-two-commands-attached-context",
+                command = block_command
             )
         } else {
-            format!(
-                "`{}` and {} other commands attached as context",
-                block_command,
-                context_block_ids.len().saturating_sub(1)
+            crate::t!(
+                "terminal-ui-commands-attached-context",
+                command = block_command,
+                count = context_block_ids.len().saturating_sub(1) as i64
             )
         };
 

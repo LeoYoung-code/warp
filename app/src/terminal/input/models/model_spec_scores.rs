@@ -257,7 +257,7 @@ fn render_score_row(
                 .with_child(
                     Container::new(
                         Text::new(
-                            "Billed to API".to_string(),
+                            crate::t!("terminal-ui-billed-to-api").to_string(),
                             appearance.ui_font_family(),
                             14.,
                         )

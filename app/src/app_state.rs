@@ -123,6 +123,8 @@ pub struct LeafSnapshot {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum LeafContents {
+    /// 依赖当前终端会话的 AI 分屏，布局不写入数据库。
+    CLISubagent,
     Terminal(TerminalPaneSnapshot),
     Notebook(NotebookPaneSnapshot),
     /// A read-only image viewer pane backed by a local file.
@@ -172,6 +174,7 @@ impl LeafContents {
     /// restoration to fail and the whole tab to disappear on restart.
     pub(crate) fn is_persisted(&self) -> bool {
         match self {
+            LeafContents::CLISubagent => false,
             // Zap Wave 7-3:`EnvironmentManagement` arm 随 variant 一同物理删。
             // SSH server editor:数据(host/user/...)持久化在 ssh_servers 表里,
             // pane 本身只是 view,关掉再打开没差别。

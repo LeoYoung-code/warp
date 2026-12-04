@@ -43,7 +43,7 @@ impl RewindSearchItem {
     pub fn new_current() -> Self {
         Self {
             exchange_id: None,
-            query_text: "Current".to_string(),
+            query_text: crate::t!("common-current").to_string(),
             file_changes: FileChangesInfo::default(),
             query_match_result: None,
             score: OrderedFloat(0.0),
@@ -141,7 +141,7 @@ impl SearchItem for RewindSearchItem {
         let changes_element: Box<dyn Element> = if self.is_current {
             // "Current" item shows "No code to be restored"
             Text::new_inline(
-                "No code to be restored".to_string(),
+                crate::t!("terminal-ui-rewind-no-code").to_string(),
                 appearance.ui_font_family(),
                 secondary_font_size,
             )
@@ -174,7 +174,7 @@ impl SearchItem for RewindSearchItem {
             row.finish()
         } else {
             Text::new_inline(
-                "No code to be restored".to_string(),
+                crate::t!("terminal-ui-rewind-no-code").to_string(),
                 appearance.ui_font_family(),
                 secondary_font_size,
             )
@@ -218,14 +218,19 @@ impl SearchItem for RewindSearchItem {
 
     fn accessibility_label(&self) -> String {
         if self.is_current {
-            "Current state (no rewind)".to_string()
+            crate::t!("terminal-ui-rewind-current-state").to_string()
         } else if self.has_code_changes() {
-            format!(
-                "Rewind to: {} (+{} -{})",
-                self.query_text, self.file_changes.lines_added, self.file_changes.lines_removed
+            crate::t!(
+                "terminal-ui-rewind-query-changes",
+                query = self.query_text.as_str(),
+                added = self.file_changes.lines_added as i64,
+                removed = self.file_changes.lines_removed as i64
             )
         } else {
-            format!("Rewind to: {} (no code changes)", self.query_text)
+            crate::t!(
+                "terminal-ui-rewind-query-no-changes",
+                query = self.query_text.as_str()
+            )
         }
     }
 }

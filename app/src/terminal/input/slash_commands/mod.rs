@@ -362,7 +362,13 @@ impl Input {
         if command.availability.contains(Availability::AI_ENABLED)
             && !AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
         {
-            show_error_toast(format!("{} requires AI to be enabled", command.name), ctx);
+            show_error_toast(
+                crate::t!(
+                    "terminal-ui-slash-command-requires-ai",
+                    command = command.name
+                ),
+                ctx,
+            );
             return true;
         }
 
@@ -387,9 +393,9 @@ impl Input {
                 {
                     self.ephemeral_message_model.update(ctx, |model, ctx| {
                         let appearance = Appearance::handle(ctx).as_ref(ctx);
-                        let message = Message::from_text(
-                            "cannot start new conversation while terminal command is running",
-                        )
+                        let message = Message::from_text(crate::t!(
+                            "terminal-ui-cannot-start-conversation-command-running"
+                        ))
                         .with_text_color(appearance.theme().ansi_fg_red());
                         model.show_ephemeral_message(
                             EphemeralMessage::new(
@@ -448,7 +454,7 @@ impl Input {
                     .filter(|name| !name.is_empty())
                 else {
                     show_error_toast(
-                        "Please provide a tab name after /rename-tab".to_owned(),
+                        crate::t!("terminal-ui-rename-tab-name-required").to_owned(),
                         ctx,
                     );
                     return true;
@@ -459,8 +465,7 @@ impl Input {
             create_project if command.name == commands::CREATE_NEW_PROJECT.name => {
                 if argument.is_none_or(|args| args.is_empty()) {
                     show_error_toast(
-                        "Please describe the project you want to create after /create-new-project"
-                            .to_owned(),
+                        crate::t!("terminal-ui-new-project-description-required").to_owned(),
                         ctx,
                     );
                     return true;
@@ -486,8 +491,7 @@ impl Input {
                             ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
                                 toast_stack.add_ephemeral_toast(
                                     DismissibleToast::error(
-                                        "The /open-file command is only available for local sessions"
-                                            .to_owned(),
+                                        crate::t!("terminal-ui-open-file-local-only").to_owned(),
                                     ),
                                     window_id,
                                     ctx,
@@ -521,15 +525,17 @@ impl Input {
                             }
                             Ok(_) => {
                                 show_error_toast(
-                                    "The /open-file command only works for files, not directories"
-                                        .to_owned(),
+                                    crate::t!("terminal-ui-open-file-not-directory").to_owned(),
                                     ctx,
                                 );
                                 return true;
                             }
                             Err(_) => {
                                 show_error_toast(
-                                    format!("File not found: {}", file_path.display()),
+                                    crate::t!(
+                                        "terminal-ui-file-not-found",
+                                        path = file_path.display().to_string()
+                                    ),
                                     ctx,
                                 );
                                 return true;
@@ -547,7 +553,7 @@ impl Input {
                 #[cfg(not(feature = "local_fs"))]
                 {
                     show_error_toast(
-                        "The /open-file command is not supported in this build".to_owned(),
+                        crate::t!("terminal-ui-open-file-unsupported").to_owned(),
                         ctx,
                     );
                     return true;
@@ -559,7 +565,10 @@ impl Input {
                     .as_ref(ctx)
                     .active_conversation(self.terminal_view_id)
                 else {
-                    show_error_toast("No active conversation to export".to_owned(), ctx);
+                    show_error_toast(
+                        crate::t!("terminal-no-active-conversation-to-export").to_owned(),
+                        ctx,
+                    );
                     return true;
                 };
 
@@ -572,9 +581,9 @@ impl Input {
                 // Show a toast to confirm the export
                 let window_id = ctx.window_id();
                 ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                    let toast = DismissibleToast::default(String::from(
-                        "Conversation exported to clipboard",
-                    ));
+                    let toast = DismissibleToast::default(String::from(crate::t!(
+                        "terminal-ui-conversation-exported-clipboard"
+                    )));
                     toast_stack.add_ephemeral_toast(toast, window_id, ctx);
                 });
             }
@@ -589,7 +598,7 @@ impl Input {
                 #[cfg(target_family = "wasm")]
                 {
                     show_error_toast(
-                        "Export conversation to file unsupported in web".to_owned(),
+                        crate::t!("terminal-ui-conversation-export-web-unsupported").to_owned(),
                         ctx,
                     );
                     return true;
@@ -682,7 +691,14 @@ impl Input {
                     .as_ref(ctx)
                     .selected_conversation_id(ctx)
                 else {
-                    show_error_toast("/fork requires an active conversation".to_owned(), ctx);
+                    show_error_toast(
+                        crate::t!(
+                            "terminal-ui-slash-command-active-conversation-required",
+                            command = "/fork"
+                        )
+                        .to_owned(),
+                        ctx,
+                    );
                     return true;
                 };
 
@@ -712,7 +728,11 @@ impl Input {
                     .selected_conversation_id(ctx)
                 else {
                     show_error_toast(
-                        "/fork-and-compact requires an active conversation".to_owned(),
+                        crate::t!(
+                            "terminal-ui-slash-command-active-conversation-required",
+                            command = "/fork-and-compact"
+                        )
+                        .to_owned(),
                         ctx,
                     );
                     return true;
@@ -741,7 +761,11 @@ impl Input {
                     .is_none()
                 {
                     show_error_toast(
-                        "/compact-and requires an active conversation".to_owned(),
+                        crate::t!(
+                            "terminal-ui-slash-command-active-conversation-required",
+                            command = "/compact-and"
+                        )
+                        .to_owned(),
                         ctx,
                     );
                     return true;
@@ -761,12 +785,22 @@ impl Input {
                     .as_ref(ctx)
                     .selected_conversation_id(ctx)
                 else {
-                    show_error_toast("/queue requires an active conversation".to_owned(), ctx);
+                    show_error_toast(
+                        crate::t!(
+                            "terminal-ui-slash-command-active-conversation-required",
+                            command = "/queue"
+                        )
+                        .to_owned(),
+                        ctx,
+                    );
                     return true;
                 };
 
                 let Some(prompt) = argument.filter(|a| !a.is_empty()).cloned() else {
-                    show_error_toast("/queue requires a prompt argument".to_owned(), ctx);
+                    show_error_toast(
+                        crate::t!("terminal-ui-queue-prompt-required").to_owned(),
+                        ctx,
+                    );
                     return true;
                 };
 
@@ -806,7 +840,14 @@ impl Input {
                     .selected_conversation_id(ctx)
                     .is_none()
                 {
-                    show_error_toast("/compact requires an active conversation".to_owned(), ctx);
+                    show_error_toast(
+                        crate::t!(
+                            "terminal-ui-slash-command-active-conversation-required",
+                            command = "/compact"
+                        )
+                        .to_owned(),
+                        ctx,
+                    );
                     return true;
                 };
                 // menu 路径无参数时 argument 是 Some(""),规范化为 None,

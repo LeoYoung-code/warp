@@ -144,6 +144,7 @@ use crate::workspace::{
     self, CommandSearchOptions, PaneViewLocator, TabBarLocation, WorkspaceAction,
 };
 
+mod cli_subagent_panes;
 pub mod focus_state;
 pub mod pane;
 pub mod tree;
@@ -1816,6 +1817,9 @@ impl PaneGroup {
                     "SFTP pane should not have been persisted, as it cannot be restored"
                 ))
             }
+            LeafContents::CLISubagent => Err(anyhow::anyhow!(
+                "AI 对话分屏依赖当前终端，不能恢复持久化布局"
+            )),
             LeafContents::Image { .. } => {
                 // Image viewer panes are intentionally not persisted (see
                 // `LeafContents::is_persisted`), so this should be unreachable.
@@ -2430,7 +2434,7 @@ impl PaneGroup {
             Banner::<PaneGroupAction>::new_permanently_dismissible(
                 BannerTextContent::formatted_text(vec![
                     FormattedTextFragment::plain_text(
-                        "Zap doesn't currently support your default shell, falling back to zsh.  ",
+                        crate::t!("app-ui-zap-doesn-t-currently-support-your-default-shell-falling-back-to-zsh"),
                     ),
                     FormattedTextFragment::hyperlink(
                         crate::t!("common-learn-more"),
@@ -3561,6 +3565,13 @@ impl PaneGroup {
         pane_id: &PaneId,
         ctx: &mut ViewContext<Self>,
     ) -> Option<Box<dyn AnyPaneContent>> {
+        if pane_id.is_cli_subagent_pane() {
+            self.close_cli_subagent_pane(*pane_id, ctx);
+            return None;
+        }
+        if let Some(source) = self.terminal_view_from_pane_id(*pane_id, ctx) {
+            self.remove_cli_subagent_panes(source.id(), ctx);
+        }
         // Clear any hidden pane entry since the pane is being permanently removed from this group.
         self.panes.remove_hidden_pane(*pane_id);
 
@@ -3728,6 +3739,7 @@ impl PaneGroup {
     fn discard_pane(&mut self, pane_id: PaneId, ctx: &mut ViewContext<Self>) {
         if let Some(terminal_view) = self.terminal_view_from_pane_id(pane_id, ctx) {
             let terminal_view_id = terminal_view.id();
+            self.remove_cli_subagent_panes(terminal_view_id, ctx);
 
             // Discard any child agent panes parented by this terminal view.
             self.remove_child_agent_panes(terminal_view_id, ctx);
@@ -3827,6 +3839,13 @@ impl PaneGroup {
         // Don't close a pane that doesn't exist
         if !self.pane_contents.contains_key(&pane_id) {
             return;
+        }
+        if pane_id.is_cli_subagent_pane() {
+            self.close_cli_subagent_pane(pane_id, ctx);
+            return;
+        }
+        if let Some(source) = self.terminal_view_from_pane_id(pane_id, ctx) {
+            self.remove_cli_subagent_panes(source.id(), ctx);
         }
 
         // If this pane is a child agent, re-hide it instead of closing it.

@@ -113,7 +113,7 @@ impl PtyRecorder {
                 let display_path = warp_core::paths::home_relative_path(path);
                 let file_path = path.to_owned();
                 self.show_toast(
-                    format!("PTY recording started: {display_path}"),
+                    crate::t!("terminal-ui-pty-recording-started", path = display_path),
                     Some(file_path),
                     ctx,
                 );
@@ -122,7 +122,7 @@ impl PtyRecorder {
             let display_path = warp_core::paths::home_relative_path(&self.path);
             self.stop_recording();
             self.show_toast(
-                format!("PTY recording stopped: {display_path}"),
+                crate::t!("terminal-ui-pty-recording-stopped", path = display_path),
                 Some(self.path.clone()),
                 ctx,
             );

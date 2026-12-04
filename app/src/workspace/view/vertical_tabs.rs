@@ -1645,7 +1645,7 @@ fn render_groups(
         } else {
             return Container::new(
                 Text::new_inline(
-                    "No tabs match your search.",
+                    crate::t!("app-ui-no-tabs-match-your-search"),
                     appearance.ui_font_family(),
                     12.,
                 )
@@ -3245,6 +3245,7 @@ impl PaneGroup {
             IPaneType::AIDocument => TypedPane::AIDocument,
             IPaneType::ExecutionProfileEditor => TypedPane::ExecutionProfileEditor,
             IPaneType::ImageViewer
+            | IPaneType::CLISubagent
             | IPaneType::GetStarted
             | IPaneType::SshServer
             | IPaneType::Sftp

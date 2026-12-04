@@ -71,12 +71,12 @@ pub enum MCPProvider {
 }
 
 impl MCPProvider {
-    pub fn display_name(&self) -> &str {
+    pub fn display_name(&self) -> String {
         match self {
-            MCPProvider::Zap => "Zap",
-            MCPProvider::Claude => "Claude",
-            MCPProvider::Codex => "Codex",
-            MCPProvider::Agents => "Other Agents",
+            MCPProvider::Zap => "Zap".to_owned(),
+            MCPProvider::Claude => "Claude".to_owned(),
+            MCPProvider::Codex => "Codex".to_owned(),
+            MCPProvider::Agents => crate::t!("ai-ui-other-agents"),
         }
     }
 

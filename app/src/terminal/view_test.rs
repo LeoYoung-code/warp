@@ -72,6 +72,9 @@ use crate::test_util::{add_window_with_terminal, assert_eventually};
 
 use super::*;
 
+#[path = "view/cli_subagent_pane_tests.rs"]
+mod cli_subagent_pane_tests;
+
 struct TestTerminalManager {
     model: Arc<FairMutex<TerminalModel>>,
     view: ViewHandle<TerminalView>,

@@ -134,7 +134,7 @@ impl ConversationUsageView {
 
         // Usage summary
         labels.push(render_section_header(
-            "USAGE SUMMARY".to_string(),
+            crate::t!("ai-ui-usage-summary"),
             appearance,
         ));
         values.push(render_section_header("".to_string(), appearance));
@@ -144,7 +144,7 @@ impl ConversationUsageView {
         {
             let last_block_credits = self.usage_info.credits_spent_for_last_block.unwrap();
             labels.push(render_label_text(
-                "Credits spent (last response)",
+                &crate::t!("ai-ui-credits-last-response"),
                 appearance,
             ));
             values.push(render_value_text(
@@ -152,22 +152,31 @@ impl ConversationUsageView {
                 appearance,
             ));
 
-            labels.push(render_label_text("Credits spent (total)", appearance));
+            labels.push(render_label_text(
+                &crate::t!("ai-ui-credits-total"),
+                appearance,
+            ));
             values.push(render_value_text(
                 format_credits(self.usage_info.credits_spent),
                 appearance,
             ));
         } else {
-            labels.push(render_label_text("Credits spent", appearance));
+            labels.push(render_label_text(
+                &crate::t!("ai-ui-credits-spent"),
+                appearance,
+            ));
             values.push(render_value_text(
                 format_credits(self.usage_info.credits_spent),
                 appearance,
             ));
         }
 
-        labels.push(render_label_text("Tool calls", appearance));
+        labels.push(render_label_text(
+            &crate::t!("ai-ui-tool-calls"),
+            appearance,
+        ));
         values.push(render_value_text(
-            format_value_text(self.usage_info.tool_calls, "call"),
+            crate::t!("ai-ui-usage-call-count", count = self.usage_info.tool_calls),
             appearance,
         ));
 
@@ -187,9 +196,16 @@ impl ConversationUsageView {
 
             let label_text = if category == PRIMARY_AGENT_CATEGORY && entries_by_category.len() == 1
             {
-                "Models".to_string()
+                crate::t!("settings-ai-models-subheader")
             } else {
-                format!("Models ({})", token_usage_category_display_name(&category))
+                crate::t!(
+                    "ai-ui-models-category",
+                    category = match category.as_str() {
+                        PRIMARY_AGENT_CATEGORY => crate::t!("ai-ui-primary-agent"),
+                        FULL_TERMINAL_USE_CATEGORY => crate::t!("ai-ui-full-terminal-use"),
+                        _ => token_usage_category_display_name(&category),
+                    }
+                )
             };
 
             // For FULL_TERMINAL_USE_CATEGORY, add an info icon with tooltip
@@ -200,7 +216,7 @@ impl ConversationUsageView {
                     .ui_builder()
                     .info_button_with_tooltip(
                         font_size * 0.85,
-                        "You can change which model is used for full terminal use in the AI settings page",
+                        crate::t!("ai-ui-full-terminal-model-settings"),
                         self.full_terminal_use_tooltip_mouse_state.clone(),
                     )
                     .finish();
@@ -263,7 +279,10 @@ impl ConversationUsageView {
             );
         }
 
-        labels.push(render_label_text("Context window used", appearance));
+        labels.push(render_label_text(
+            &crate::t!("ai-ui-context-window-used"),
+            appearance,
+        ));
         let context_usage_str =
             format!("{}%", (self.usage_info.context_window_usage * 100.).round());
         let context_window_element = Flex::row()
@@ -301,18 +320,27 @@ impl ConversationUsageView {
 
         // Tool call summary
         labels.push(render_section_header(
-            "TOOL CALL SUMMARY".to_string(),
+            crate::t!("ai-ui-tool-call-summary"),
             appearance,
         ));
         values.push(render_section_header("".to_string(), appearance));
 
-        labels.push(render_label_text("Files changed", appearance));
+        labels.push(render_label_text(
+            &crate::t!("ai-ui-files-changed"),
+            appearance,
+        ));
         values.push(render_value_text(
-            format_value_text(self.usage_info.files_changed, "file"),
+            crate::t!(
+                "ai-ui-usage-file-count",
+                count = self.usage_info.files_changed
+            ),
             appearance,
         ));
 
-        labels.push(render_label_text("Diffs applied", appearance));
+        labels.push(render_label_text(
+            &crate::t!("ai-ui-diffs-applied"),
+            appearance,
+        ));
         let diffs_element = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
@@ -349,9 +377,15 @@ impl ConversationUsageView {
             .finish();
         values.push(diffs_element);
 
-        labels.push(render_label_text("Commands executed", appearance));
+        labels.push(render_label_text(
+            &crate::t!("ai-ui-commands-executed"),
+            appearance,
+        ));
         values.push(render_value_text(
-            format_value_text(self.usage_info.commands_executed, "command"),
+            crate::t!(
+                "ai-ui-usage-command-count",
+                count = self.usage_info.commands_executed
+            ),
             appearance,
         ));
 
@@ -376,25 +410,35 @@ impl ConversationUsageView {
 
                     // Section header
                     labels.push(render_section_header(
-                        "LAST RESPONSE TIME".to_string(),
+                        crate::t!("ai-ui-last-response-time"),
                         appearance,
                     ));
                     values.push(render_section_header("".to_string(), appearance));
 
-                    labels.push(render_label_text("Time to first token", appearance));
+                    labels.push(render_label_text(
+                        &crate::t!("ai-ui-time-to-first-token"),
+                        appearance,
+                    ));
                     values.push(render_value_text(
-                        format!(
-                            "{:.1} seconds",
-                            timing.time_to_first_token_ms as f64 / 1000.0
+                        crate::t!(
+                            "ai-ui-duration-seconds",
+                            seconds =
+                                format!("{:.1}", timing.time_to_first_token_ms as f64 / 1000.0)
                         ),
                         appearance,
                     ));
 
-                    labels.push(render_label_text("Total agent response time", appearance));
+                    labels.push(render_label_text(
+                        &crate::t!("ai-ui-agent-total-response-time"),
+                        appearance,
+                    ));
                     values.push(render_value_text(
-                        format!(
-                            "{:.1} seconds",
-                            timing.total_agent_response_time_ms as f64 / 1000.0
+                        crate::t!(
+                            "ai-ui-duration-seconds",
+                            seconds = format!(
+                                "{:.1}",
+                                timing.total_agent_response_time_ms as f64 / 1000.0
+                            )
                         ),
                         appearance,
                     ));
@@ -402,11 +446,14 @@ impl ConversationUsageView {
                     if let Some(wall_ms) = timing.wall_to_wall_response_time_ms {
                         if wall_ms != 0 {
                             labels.push(render_label_text(
-                                "Total time (including tool calls)",
+                                &crate::t!("ai-ui-total-response-time-with-tools"),
                                 appearance,
                             ));
                             values.push(render_value_text(
-                                format!("{:.1} seconds", wall_ms as f64 / 1000.0),
+                                crate::t!(
+                                    "ai-ui-duration-seconds",
+                                    seconds = format!("{:.1}", wall_ms as f64 / 1000.0)
+                                ),
                                 appearance,
                             ));
                         }
@@ -501,12 +548,6 @@ fn render_section_header(header_label: String, appearance: &Appearance) -> Box<d
     )
     .with_margin_bottom(4.)
     .finish()
-}
-
-/// Format a value and a label into one usage string,
-/// making the label plural if the value is not 1.
-fn format_value_text(value: i32, label: &str) -> String {
-    format!("{} {}{}", value, label, if value == 1 { "" } else { "s" })
 }
 
 /// Helper to build a text element with consistent styling for labels.

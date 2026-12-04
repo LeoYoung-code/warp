@@ -165,7 +165,7 @@ pub fn render_ambient_agent_error_screen(
 
     // Error title text
     let title_text = Text::new(
-        "Failed to start environment",
+        crate::t!("terminal-ui-environment-start-failed"),
         appearance.ui_font_family(),
         appearance.monospace_font_size() + 2.,
     )
@@ -255,7 +255,7 @@ pub fn render_ambient_agent_github_auth_required_screen(
 
     // Title text - "GitHub Authentication Required"
     let title_text = Text::new(
-        "GitHub Authentication Required",
+        crate::t!("terminal-ui-github-auth-required"),
         appearance.ui_font_family(),
         appearance.monospace_font_size() + 2.,
     )
@@ -265,7 +265,7 @@ pub fn render_ambient_agent_github_auth_required_screen(
 
     // Message text - "Please authenticate with GitHub to continue"
     let message_text = Text::new(
-        "Please authenticate with GitHub to continue",
+        crate::t!("terminal-ui-github-auth-required-description"),
         appearance.ui_font_family(),
         appearance.monospace_font_size(),
     )
@@ -342,7 +342,7 @@ pub fn render_ambient_agent_cancelled_screen(appearance: &Appearance) -> Box<dyn
 
     // Title text - "Agent Run Cancelled"
     let title_text = Text::new(
-        "Agent Run Cancelled",
+        crate::t!("terminal-ui-agent-run-cancelled"),
         appearance.ui_font_family(),
         appearance.monospace_font_size() + 2.,
     )
@@ -352,7 +352,7 @@ pub fn render_ambient_agent_cancelled_screen(appearance: &Appearance) -> Box<dyn
 
     // Subtitle text - "No environment was started"
     let subtitle_text = Text::new(
-        "No environment was started",
+        crate::t!("terminal-ui-no-environment-started"),
         appearance.ui_font_family(),
         appearance.monospace_font_size(),
     )
