@@ -59,13 +59,14 @@ jobs:
 
           源码提交：[de054c47e](https://github.com/LeoYoung-code/warp/commit/de054c47ea65a67161e308e92d97d6f461eec31e)。
           NOTES
-          gh api repos/LeoYoung-code/warp/releases/tags/v2026.12.04.1 > release-before.json
+          gh api repos/LeoYoung-code/warp/releases/468865491 > release-before.json
           python3 - <<'DRAFT'
           import json
           from pathlib import Path
           release=json.loads(Path('release-before.json').read_text())
           expected=json.loads(Path('expected-assets.json').read_text())
           assert release['draft'] and release['tag_name']=='v2026.12.04.1'
+          assert release['target_commitish']=='de054c47ea65a67161e308e92d97d6f461eec31e'
           assert {a['name'] for a in release['assets']}<={a['name'] for a in expected}
           DRAFT
 
@@ -74,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload v2026.12.04.1 dist/* --repo LeoYoung-code/warp --clobber
-          gh api repos/LeoYoung-code/warp/releases/tags/v2026.12.04.1 > release-uploaded.json
+          gh api repos/LeoYoung-code/warp/releases/468865491 > release-uploaded.json
           python3 - <<'UPLOADED'
           import json
           from pathlib import Path
