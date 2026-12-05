@@ -6,6 +6,7 @@ use warpui_core::{
 };
 
 use super::frame_capture::capture_frame;
+use super::in_flight::InFlightFrames;
 use crate::platform::mac::rendering::renderer::Device;
 use crate::platform::mac::window::WindowState;
 use cocoa::base::id;
@@ -24,6 +25,7 @@ use pathfinder_geometry::{
 use warpui_core::fonts::{canvas, RasterizedGlyph};
 use warpui_core::scene::{CornerRadius, GlyphFade, Icon, Image, Layer, Scene};
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use pathfinder_geometry::rect::RectI;
@@ -72,19 +74,19 @@ impl<'a> RenderPass<'a> {
 
         self.encoding_finished = true;
 
-        self.buffer.commit();
-
-        self.buffer.wait_until_completed();
-
-        let captured = if should_capture {
+        if should_capture {
+            self.buffer.commit();
+            self.buffer.wait_until_completed();
             let texture = self.drawable.texture();
-            capture_frame(texture, drawable_size)
+            let captured = capture_frame(texture, drawable_size);
+            self.drawable.present();
+            captured
         } else {
+            // 让 Metal 在本帧绘制完成后呈现，事件线程无需逐帧等待 GPU。
+            self.buffer.present_drawable(self.drawable);
+            self.buffer.commit();
             None
-        };
-
-        self.drawable.present();
-        captured
+        }
     }
 
     /// Creates a descriptor for a pass that renders into the provided drawable.
@@ -129,6 +131,7 @@ struct Resources {
 pub struct Renderer {
     resources: Resources,
     command_queue: metal::CommandQueue,
+    in_flight: InFlightFrames,
 }
 
 impl Renderer {
@@ -207,6 +210,7 @@ impl Renderer {
                 texture_cache: TextureCache::new(),
             },
             command_queue: device.new_command_queue(),
+            in_flight: InFlightFrames::default(),
         }
     }
 
@@ -240,15 +244,29 @@ impl Renderer {
         ctx: &MetalDrawContext,
         should_capture: bool,
     ) -> Option<CapturedFrame> {
+        self.in_flight.prepare_frame();
         self.resources
             .glyph_cache
             .update_config(&scene.rendering_config().glyphs);
 
         let render_pass = RenderPass::new(&mut self.command_queue, ctx.drawable);
 
-        Frame::new(scene, render_pass.encoder, &mut self.resources, ctx).draw();
+        Frame::new(
+            scene,
+            render_pass.encoder,
+            &mut self.resources,
+            &self.in_flight,
+            ctx,
+        )
+        .draw();
 
-        render_pass.finish_with_capture(ctx.drawable_size, should_capture)
+        // commandBuffer 默认保留编码中使用的资源；这里额外保留命令缓冲用于限流和图集上传同步。
+        let buffer = render_pass.buffer.to_owned();
+        let captured = render_pass.finish_with_capture(ctx.drawable_size, should_capture);
+        if !should_capture {
+            self.in_flight.track(buffer);
+        }
+        captured
     }
 }
 
@@ -259,6 +277,8 @@ pub struct Frame<'a> {
     scene: &'a Scene,
     command_encoder: &'a metal::RenderCommandEncoderRef,
     resources: &'a mut Resources,
+    in_flight: &'a InFlightFrames,
+    uploads_synchronized: Cell<bool>,
     ctx: &'a MetalDrawContext<'a>,
 }
 
@@ -267,11 +287,14 @@ impl<'a> Frame<'a> {
         scene: &'a Scene,
         command_encoder: &'a metal::RenderCommandEncoderRef,
         resources: &'a mut Resources,
+        in_flight: &'a InFlightFrames,
         ctx: &'a MetalDrawContext<'a>,
     ) -> Self {
         Self {
             scene,
             resources,
+            in_flight,
+            uploads_synchronized: Cell::new(false),
             command_encoder,
             ctx,
         }
@@ -623,6 +646,8 @@ impl<'a> Frame<'a> {
 
         let mut texture_to_glyph: HashMap<TextureId, Vec<shader::PerGlyphUniforms>> =
             HashMap::new();
+        let in_flight = self.in_flight;
+        let uploads_synchronized = &self.uploads_synchronized;
         for glyph in &layer.glyphs {
             let glyph_position = glyph.position * scale_factor;
             let subpixel_alignment = SubpixelAlignment::new(glyph_position);
@@ -632,7 +657,12 @@ impl<'a> Frame<'a> {
                 self.scene.scale_factor(),
                 subpixel_alignment,
                 &|atlas_size| create_new_texture_atlas(atlas_size, self.ctx.device),
-                &insert_glyph_into_texture,
+                &|region, glyph, texture| {
+                    if !uploads_synchronized.replace(true) {
+                        in_flight.wait_for_texture_upload();
+                    }
+                    insert_glyph_into_texture(region, glyph, texture);
+                },
                 &|glyph_key, scale, alignment| {
                     self.ctx.glyph_raster_bounds(glyph_key, scale, alignment)
                 },

@@ -30,6 +30,10 @@ mod tests {
                 repositories: HashMap::new(),
                 lazy_loaded_paths: Default::default(),
                 #[cfg(feature = "local_fs")]
+                pending_directory_loads: Default::default(),
+                #[cfg(feature = "local_fs")]
+                active_file_tree_updates: Default::default(),
+                #[cfg(feature = "local_fs")]
                 watcher: Default::default(),
                 emit_incremental_updates: false,
             }
@@ -192,6 +196,188 @@ mod tests {
                     assert!(!model.has_repository(
                         &StandardizedPath::from_local_canonicalized(&shared_dir).unwrap()
                     ));
+                });
+            });
+        });
+    }
+
+    #[cfg(feature = "local_fs")]
+    #[test]
+    fn background_lazy_loading_is_deferred_and_shared_between_registrations() {
+        VirtualFS::test("background_lazy_load_shared", |dirs, mut vfs| {
+            vfs.mkdir("shared/subdir").with_files(vec![
+                Stub::FileWithContent("shared/file.txt", "content"),
+                Stub::FileWithContent("shared/subdir/nested.txt", "nested"),
+            ]);
+            let root =
+                StandardizedPath::from_local_canonicalized(&dirs.tests().join("shared")).unwrap();
+            let file = root.join("file.txt");
+            let nested_file = root.join("subdir/nested.txt");
+            App::test((), |mut app| async move {
+                let model = app.add_model(|_| LocalRepoMetadataModel::new_for_test());
+                let (first, second) = model.update(&mut app, |model, ctx| {
+                    let first = model
+                        .index_lazy_loaded_path_in_background(&root, ctx)
+                        .unwrap();
+                    let token = model
+                        .pending_directory_loads
+                        .get(&(root.clone(), root.clone()))
+                        .unwrap()
+                        .token
+                        .clone();
+                    let second = model
+                        .index_lazy_loaded_path_in_background(&root, ctx)
+                        .unwrap();
+                    assert_eq!(model.pending_directory_loads.len(), 1);
+                    assert_eq!(model.lazy_loaded_paths.get(&root), Some(&2));
+                    assert!(std::sync::Arc::ptr_eq(
+                        &token,
+                        &model
+                            .pending_directory_loads
+                            .get(&(root.clone(), root.clone()))
+                            .unwrap()
+                            .token
+                    ));
+                    assert!(!model.get_repository(&root).unwrap().entry.contains(&file));
+                    (first, second)
+                });
+                let (first, second) = futures::future::join(first, second)
+                    .with_timeout(Duration::from_secs(5))
+                    .await
+                    .expect("后台目录读取超时");
+                first.unwrap();
+                second.unwrap();
+                model.read(&app, |model, _| {
+                    let state = model.get_repository(&root).unwrap();
+                    assert!(state.entry.contains(&file));
+                    assert!(!state.entry.contains(&nested_file));
+                });
+                model.update(&mut app, |model, ctx| {
+                    model.remove_lazy_loaded_path(&root, ctx);
+                    assert_eq!(model.has_repository(&root), true);
+                    model.remove_lazy_loaded_path(&root, ctx);
+                    assert_eq!(model.has_repository(&root), false);
+                });
+            });
+        });
+    }
+
+    #[cfg(feature = "local_fs")]
+    #[test]
+    fn removed_background_load_cannot_overwrite_a_new_registration() {
+        VirtualFS::test("background_lazy_load_replaced", |dirs, mut vfs| {
+            vfs.mkdir("root")
+                .with_files(vec![Stub::FileWithContent("root/current.txt", "current")]);
+            let root =
+                StandardizedPath::from_local_canonicalized(&dirs.tests().join("root")).unwrap();
+            let current = root.join("current.txt");
+            let stale = root.join("stale.txt");
+            App::test((), |mut app| async move {
+                let model = app.add_model(|_| LocalRepoMetadataModel::new_for_test());
+                let (old, current_task) = model.update(&mut app, |model, ctx| {
+                    let old = model
+                        .index_lazy_loaded_path_in_background(&root, ctx)
+                        .unwrap();
+                    let key = (root.clone(), root.clone());
+                    let old_token = model
+                        .pending_directory_loads
+                        .get(&key)
+                        .unwrap()
+                        .token
+                        .clone();
+                    model.remove_repository(&root, ctx).unwrap();
+                    let current_task = model
+                        .index_lazy_loaded_path_in_background(&root, ctx)
+                        .unwrap();
+                    model.finish_directory_load(
+                        key,
+                        old_token,
+                        Ok(Entry::Directory(DirectoryEntry {
+                            path: root.clone(),
+                            children: vec![Entry::File(FileMetadata::new(
+                                stale.to_local_path().unwrap(),
+                                false,
+                            ))],
+                            ignored: false,
+                            loaded: true,
+                        })),
+                        ctx,
+                    );
+                    assert!(!model.get_repository(&root).unwrap().entry.contains(&stale));
+                    (old, current_task)
+                });
+                let error = old.await.unwrap_err();
+                assert!(
+                    matches!(error.as_ref(), crate::RepoMetadataError::IoError(error)
+                    if error.kind() == std::io::ErrorKind::Interrupted)
+                );
+                current_task
+                    .with_timeout(Duration::from_secs(5))
+                    .await
+                    .expect("新的目录读取超时")
+                    .unwrap();
+                model.read(&app, |model, _| {
+                    let state = model.get_repository(&root).unwrap();
+                    assert!(state.entry.contains(&current));
+                    assert!(!state.entry.contains(&stale));
+                });
+            });
+        });
+    }
+
+    #[cfg(feature = "local_fs")]
+    #[test]
+    fn background_load_reloads_after_in_flight_watcher_updates() {
+        VirtualFS::test("background_load_watcher_order", |dirs, mut vfs| {
+            vfs.mkdir("root/subdir")
+                .with_files(vec![Stub::FileWithContent("root/subdir/old.txt", "old")]);
+            let root =
+                StandardizedPath::from_local_canonicalized(&dirs.tests().join("root")).unwrap();
+            let subdir = root.join("subdir");
+            let new_file = subdir.join("new.txt");
+            App::test((), |mut app| async move {
+                let model = app.add_model(|_| LocalRepoMetadataModel::new_for_test());
+                let task = model.update(&mut app, |model, ctx| {
+                    model.index_lazy_loaded_path(&root, ctx).unwrap();
+                    let task = model
+                        .load_directory_in_background(&root, &subdir, ctx)
+                        .unwrap();
+                    model.active_file_tree_updates.insert(root.clone(), 1);
+                    task
+                });
+                async {
+                    while !model.read(&app, |model, _| {
+                        model
+                            .pending_directory_loads
+                            .get(&(root.clone(), subdir.clone()))
+                            .is_some_and(|pending| pending.waiting_for_updates)
+                    }) {
+                        warpui::r#async::Timer::after(Duration::from_millis(1)).await;
+                    }
+                }
+                .with_timeout(Duration::from_secs(5))
+                .await
+                .expect("后台读取未等待 watcher 提交");
+                std::fs::write(new_file.to_local_path().unwrap(), "new").unwrap();
+                model.update(&mut app, |model, ctx| {
+                    assert!(!model
+                        .get_repository(&root)
+                        .unwrap()
+                        .entry
+                        .contains(&new_file));
+                    model.finish_file_tree_update(&root, ctx);
+                });
+                task.with_timeout(Duration::from_secs(5))
+                    .await
+                    .expect("目录重读超时")
+                    .unwrap();
+                model.read(&app, |model, _| {
+                    assert!(model
+                        .get_repository(&root)
+                        .unwrap()
+                        .entry
+                        .contains(&new_file));
+                    assert_eq!(model.pending_directory_loads.len(), 0);
                 });
             });
         });

@@ -176,6 +176,9 @@ impl Entity for PersistenceWriter {
 
 impl SingletonEntity for PersistenceWriter {}
 
+/// 仅包含历史列表所需字段的投影，不能用于会话恢复或数据库写回。
+pub struct AgentConversationHistory(pub(crate) AgentConversation);
+
 /// TODO: all of this data should eventually be indexed by user_id so that
 /// the logged in user sees the data for their user (and if another user logs in,
 /// they see their respective data). To do this, we can simply return a mapping
@@ -197,6 +200,7 @@ pub struct PersistedData {
     pub experiments: Vec<ServerExperiment>,
     pub ai_queries: Vec<PersistedAIInput>,
     pub multi_agent_conversations: Vec<AgentConversation>,
+    pub historical_agent_conversations: Vec<AgentConversationHistory>,
     pub projects: Vec<Project>,
     pub project_rules: Vec<ProjectRulePath>,
     pub ignored_suggestions: Vec<(String, SuggestionType)>,

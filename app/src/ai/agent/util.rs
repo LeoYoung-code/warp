@@ -33,6 +33,39 @@ pub(super) fn parse_markdown_into_text_and_code_sections(
     markdown_text: &str,
 ) -> Vec<AIAgentTextSection> {
     let mut sections = vec![];
+    parse_markdown_sections(markdown_text, &mut sections);
+    sections
+}
+
+/// 只复用已换行闭合的代码块及其前缀，未闭合语法始终重新解析。
+#[derive(Debug, Clone, Default)]
+pub(super) struct StreamingMarkdown {
+    stable_bytes: usize,
+    stable_sections: usize,
+    table_rendering: Option<bool>,
+}
+
+impl StreamingMarkdown {
+    pub(super) fn update(&mut self, markdown_text: &str, sections: &mut Vec<AIAgentTextSection>) {
+        let table_rendering = FeatureFlag::BlocklistMarkdownTableRendering.is_enabled();
+        if self.table_rendering != Some(table_rendering) {
+            self.stable_bytes = 0;
+            self.stable_sections = 0;
+            self.table_rendering = Some(table_rendering);
+        }
+        sections.truncate(self.stable_sections);
+        let (stable_bytes, stable_sections) =
+            parse_markdown_sections(&markdown_text[self.stable_bytes..], sections);
+        self.stable_bytes += stable_bytes;
+        self.stable_sections = stable_sections;
+    }
+}
+
+fn parse_markdown_sections(
+    markdown_text: &str,
+    sections: &mut Vec<AIAgentTextSection>,
+) -> (usize, usize) {
+    let mut stable_prefix = (0, sections.len());
     let mut current_section = CurrentSection::PlainText(String::new());
 
     let mut lines = markdown_text.lines().peekable();
@@ -52,7 +85,7 @@ pub(super) fn parse_markdown_into_text_and_code_sections(
                     };
                     if let Some(table_section) = table_section {
                         if !text.is_empty() {
-                            flush_plain_text_sections(text, &mut sections);
+                            flush_plain_text_sections(text, sections);
                             text.clear();
                         }
                         sections.push(AIAgentTextSection::Table {
@@ -73,7 +106,7 @@ pub(super) fn parse_markdown_into_text_and_code_sections(
                     .map(|capture_group| capture_group.extract())
                 {
                     if !text.is_empty() {
-                        flush_plain_text_sections(text, &mut sections);
+                        flush_plain_text_sections(text, sections);
                     }
 
                     let source = {
@@ -140,10 +173,24 @@ pub(super) fn parse_markdown_into_text_and_code_sections(
                             language.clone(),
                             language_token.as_deref(),
                             source.take(),
-                            &mut sections,
+                            sections,
                         );
                     }
                     current_section = CurrentSection::PlainText(String::new());
+                    let line_end =
+                        line.as_ptr() as usize - markdown_text.as_ptr() as usize + line.len();
+                    let remaining = &markdown_text[line_end..];
+                    let newline_bytes = if remaining.starts_with("\r\n") {
+                        2
+                    } else if remaining.starts_with('\n') {
+                        1
+                    } else {
+                        0
+                    };
+                    // 未收到换行时，后续 chunk 仍可能把闭合围栏变成普通代码行。
+                    if newline_bytes > 0 {
+                        stable_prefix = (line_end + newline_bytes, sections.len());
+                    }
                 } else {
                     if !code.is_empty() {
                         code.push('\n');
@@ -156,7 +203,7 @@ pub(super) fn parse_markdown_into_text_and_code_sections(
 
     match current_section {
         CurrentSection::PlainText(text) => {
-            flush_plain_text_sections(&text, &mut sections);
+            flush_plain_text_sections(&text, sections);
         }
         CurrentSection::Code {
             code,
@@ -169,7 +216,7 @@ pub(super) fn parse_markdown_into_text_and_code_sections(
                 language,
                 language_token.as_deref(),
                 source,
-                &mut sections,
+                sections,
             );
         }
     }
@@ -179,7 +226,7 @@ pub(super) fn parse_markdown_into_text_and_code_sections(
             text: String::new().into(),
         });
     }
-    sections
+    stable_prefix
 }
 
 fn parse_agent_output_table(markdown_source: &str) -> Option<AgentOutputTable> {

@@ -18,6 +18,22 @@ use crate::workspaces::user_workspaces::UserWorkspaces;
 
 use super::FileTreeView;
 
+async fn wait_for_directory_loads(app: &App, view: &warpui::ViewHandle<FileTreeView>) {
+    use std::time::Duration;
+    use warpui::r#async::{FutureExt as _, Timer};
+
+    async {
+        while view.read(app, |view, _| {
+            !view.pending_local_directory_loads.is_empty()
+        }) {
+            Timer::after(Duration::from_millis(1)).await;
+        }
+    }
+    .with_timeout(Duration::from_secs(5))
+    .await
+    .expect("等待后台目录加载超时");
+}
+
 fn std_path(path: &std::path::Path) -> warp_util::standardized_path::StandardizedPath {
     warp_util::standardized_path::StandardizedPath::try_from_local(path).unwrap()
 }
@@ -135,6 +151,7 @@ fn repo_transition_unregisters_lazy_loaded_path() {
                 view.set_is_active(true, ctx);
                 view.set_root_directories(vec![displayed_root.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(view.registered_lazy_loaded_paths.contains(
@@ -170,6 +187,7 @@ fn repo_transition_unregisters_lazy_loaded_path() {
             file_tree_view.update(&mut app, |view, ctx| {
                 view.set_root_directories(vec![displayed_root.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 let displayed_std =
@@ -247,6 +265,7 @@ fn repo_backed_unloaded_directory_loads_through_model() {
                 view.set_is_active(true, ctx);
                 view.set_root_directories(vec![repo_root.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(!view
@@ -272,6 +291,7 @@ fn repo_backed_unloaded_directory_loads_through_model() {
                     ctx,
                 );
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(view
@@ -297,6 +317,7 @@ fn repo_backed_unloaded_directory_loads_through_model() {
                     ctx,
                 );
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(view
@@ -382,6 +403,7 @@ fn pending_repository_root_does_not_register_lazy_loaded_path() {
             });
 
             file_tree_view.read(&app, |view, _ctx| {
+                assert!(view.pending_local_directory_loads.is_empty());
                 assert!(!view.registered_lazy_loaded_paths.contains(
                     &warp_util::standardized_path::StandardizedPath::try_from_local(&repo_root)
                         .unwrap()
@@ -420,6 +442,7 @@ fn failed_lazy_loaded_path_registration_is_retried() {
                 view.set_is_active(true, ctx);
                 view.set_root_directories(vec![displayed_root.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(!view.registered_lazy_loaded_paths.contains(
@@ -445,6 +468,7 @@ fn failed_lazy_loaded_path_registration_is_retried() {
             file_tree_view.update(&mut app, |view, ctx| {
                 view.set_root_directories(vec![displayed_root.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(view.registered_lazy_loaded_paths.contains(&std_path(&displayed_root)));
@@ -487,6 +511,7 @@ fn sibling_roots_are_preserved() {
                 view.set_is_active(true, ctx);
                 view.set_root_directories(vec![a.clone(), b.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert_eq!(view.displayed_directories, vec![std_path(&a), std_path(&b)]);
@@ -518,6 +543,7 @@ fn auto_expand_overrides_selection_when_most_recent_root_changes() {
                     view.set_root_directories(vec![code.clone()], ctx);
                     view.auto_expand_to_most_recent_directory(ctx);
                 });
+                wait_for_directory_loads(&app, &file_tree_view).await;
                 file_tree_view.read(&app, |view, _ctx| {
                     let selected = view.selected_item.as_ref().unwrap();
                     assert_eq!(selected.root, std_path(&code));
@@ -529,6 +555,7 @@ fn auto_expand_overrides_selection_when_most_recent_root_changes() {
                     view.set_root_directories(vec![other.clone(), code.clone()], ctx);
                     view.auto_expand_to_most_recent_directory(ctx);
                 });
+                wait_for_directory_loads(&app, &file_tree_view).await;
 
                 file_tree_view.read(&app, |view, _ctx| {
                     let selected = view.selected_item.as_ref().expect("selection set");
@@ -558,6 +585,7 @@ fn auto_expand_preserves_existing_selection() {
                     view.set_is_active(true, ctx);
                     view.set_root_directories(vec![tree.clone()], ctx);
                 });
+                wait_for_directory_loads(&app, &file_tree_view).await;
 
                 // Simulate a prior explicit selection (e.g. user focused a
                 // file in the code editor and `scroll_to_file` selected it).
@@ -576,11 +604,13 @@ fn auto_expand_preserves_existing_selection() {
                     };
                     view.select_id(&id, ctx);
                 });
+                wait_for_directory_loads(&app, &file_tree_view).await;
 
                 // Auto-expand must not override that selection with the root header.
                 file_tree_view.update(&mut app, |view, ctx| {
                     view.auto_expand_to_most_recent_directory(ctx);
                 });
+                wait_for_directory_loads(&app, &file_tree_view).await;
 
                 file_tree_view.read(&app, |view, _ctx| {
                     let selected = view.selected_item.clone().expect("selection set");
@@ -623,6 +653,7 @@ fn click_on_file_under_absorbed_descendant_keeps_file_selected() {
                     view.set_root_directories(vec![code.clone()], ctx);
                     view.toggle_folder_expansion(&std_path(&code), &std_path(&warp_server), ctx);
                 });
+                wait_for_directory_loads(&app, &file_tree_view).await;
 
                 // Simulate a click on main.rs (select_id is what the click
                 // action and the active-file scroll both go through).
@@ -640,6 +671,7 @@ fn click_on_file_under_absorbed_descendant_keeps_file_selected() {
                     };
                     view.select_id(&id, ctx);
                 });
+                wait_for_directory_loads(&app, &file_tree_view).await;
 
                 // Now `DirectoriesChanged` fires as a side effect of the file
                 // opening in a code view — the working-directories-model adds
@@ -647,6 +679,7 @@ fn click_on_file_under_absorbed_descendant_keeps_file_selected() {
                 file_tree_view.update(&mut app, |view, ctx| {
                     view.set_root_directories(vec![warp_server.clone(), code.clone()], ctx);
                 });
+                wait_for_directory_loads(&app, &file_tree_view).await;
 
                 file_tree_view.read(&app, |view, _ctx| {
                     // Selection is still on main.rs, not on warp-server.
@@ -685,6 +718,7 @@ fn pending_focus_target_does_not_re_scroll_after_first_apply() {
                 view.set_is_active(true, ctx);
                 view.set_root_directories(vec![warp_server.clone(), tree.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             // Initial apply should have scrolled once.
             file_tree_view.read(&app, |view, _ctx| {
@@ -699,6 +733,7 @@ fn pending_focus_target_does_not_re_scroll_after_first_apply() {
                 view.rebuild_flattened_items();
                 view.apply_pending_focus_target();
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 let selected = view.selected_item.clone().expect("selection");
@@ -734,6 +769,7 @@ fn focus_follows_absorbed_descendant_once_its_item_is_materialized() {
                 view.set_is_active(true, ctx);
                 view.set_root_directories(vec![warp_server.clone(), tree.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 // Single displayed root, descendant absorbed.
@@ -777,6 +813,7 @@ fn focus_follows_absorbed_descendant_once_its_item_is_materialized() {
                 );
                 view.select_id(&id, ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(view.pending_focus_target.is_none());
@@ -802,6 +839,7 @@ fn descendant_is_absorbed_into_ancestor() {
                 // Input in most-recent-first order: descendant first.
                 view.set_root_directories(vec![a.clone(), tree.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 // Only the ancestor survives as a displayed root.
@@ -833,12 +871,14 @@ fn cd_into_descendant_absorbs_into_existing_ancestor_root() {
                 view.set_is_active(true, ctx);
                 view.set_root_directories(vec![tree.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             // Simulate cd-ing into ~/tree/a/z by emitting the descendant as the
             // most-recent path.
             file_tree_view.update(&mut app, |view, ctx| {
                 view.set_root_directories(vec![z.clone(), tree.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 // Still a single root, no new top-level entry.
@@ -875,6 +915,7 @@ fn explicit_collapse_blocks_auto_expand_on_absorption() {
                 view.toggle_folder_expansion(&std_path(&tree), &std_path(&a), ctx);
                 view.toggle_folder_expansion(&std_path(&tree), &std_path(&a), ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(view.is_explicitly_collapsed(&std_path(&tree), &std_path(&a)));
@@ -884,6 +925,7 @@ fn explicit_collapse_blocks_auto_expand_on_absorption() {
             file_tree_view.update(&mut app, |view, ctx| {
                 view.set_root_directories(vec![z.clone(), tree.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 let root_dir = view.root_directories.get(&std_path(&tree)).unwrap();
@@ -917,6 +959,7 @@ fn absorption_migrates_expanded_and_explicitly_collapsed_state() {
                 view.toggle_folder_expansion(&std_path(&a), &std_path(&z), ctx);
                 view.toggle_folder_expansion(&std_path(&a), &std_path(&z), ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(view.is_explicitly_collapsed(&std_path(&a), &std_path(&z)));
@@ -926,6 +969,7 @@ fn absorption_migrates_expanded_and_explicitly_collapsed_state() {
             file_tree_view.update(&mut app, |view, ctx| {
                 view.set_root_directories(vec![a.clone(), tree.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 // Standalone absorbed-root entry is gone.
@@ -954,6 +998,7 @@ fn absorbed_descendant_is_unregistered_from_lazy_loaded_paths() {
                 view.set_is_active(true, ctx);
                 view.set_root_directories(vec![a.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(view.registered_lazy_loaded_paths.contains(&std_path(&a)));
@@ -967,6 +1012,7 @@ fn absorbed_descendant_is_unregistered_from_lazy_loaded_paths() {
             file_tree_view.update(&mut app, |view, ctx| {
                 view.set_root_directories(vec![a.clone(), tree.clone()], ctx);
             });
+            wait_for_directory_loads(&app, &file_tree_view).await;
 
             file_tree_view.read(&app, |view, _ctx| {
                 assert!(!view.registered_lazy_loaded_paths.contains(&std_path(&a)));

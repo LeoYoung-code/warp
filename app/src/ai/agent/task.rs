@@ -35,9 +35,10 @@ use super::{
         ConversionParams, ConvertAPIMessageToClientOutputMessage,
     },
     conversation::{context_in_exchanges, update_todo_list_from_todo_op},
+    util::StreamingMarkdown,
     AIAgentContext, AIAgentExchange, AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessage,
-    AIAgentOutputStatus, MaybeAIAgentOutputMessage, MessageId, MessageToAIAgentOutputMessageError,
-    Shared,
+    AIAgentOutputMessageType, AIAgentOutputStatus, MaybeAIAgentOutputMessage, MessageId,
+    MessageToAIAgentOutputMessageError, Shared,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -125,6 +126,7 @@ pub(super) struct SubagentParams {
 struct ServerTask {
     source: api::Task,
     subagent_params: Option<SubagentParams>,
+    streaming_markdown: Option<(AIAgentExchangeId, String, StreamingMarkdown)>,
 }
 
 mod optimistic {
@@ -231,6 +233,7 @@ impl Task {
         Self {
             id: TaskId(task_id_str),
             data: TaskImpl::Server(ServerTask {
+                streaming_markdown: None,
                 source: api_task,
                 subagent_params: Some(SubagentParams {
                     call: subagent_call,
@@ -256,6 +259,7 @@ impl Task {
                 }
                 self.id = TaskId::new(task.id.clone());
                 self.data = TaskImpl::Server(ServerTask {
+                    streaming_markdown: None,
                     source: task,
                     subagent_params: None,
                 })
@@ -278,6 +282,7 @@ impl Task {
 
                 self.id = TaskId::new(task.id.clone());
                 self.data = TaskImpl::Server(ServerTask {
+                    streaming_markdown: None,
                     source: task,
                     subagent_params: Some(SubagentParams {
                         call: subagent_call,
@@ -315,6 +320,7 @@ impl Task {
         Self {
             id: TaskId(task.id.clone()),
             data: TaskImpl::Server(ServerTask {
+                streaming_markdown: None,
                 source: task,
                 subagent_params: None,
             }),
@@ -372,6 +378,7 @@ impl Task {
             id: TaskId(subtask.id.clone()),
             exchanges: vec![new_exchange],
             data: TaskImpl::Server(ServerTask {
+                streaming_markdown: None,
                 source: subtask,
                 subagent_params: subagent_call_and_id
                     .map(|(call, tool_call_id)| SubagentParams { call, tool_call_id }),
@@ -404,6 +411,7 @@ impl Task {
             id: TaskId(subtask.id.clone()),
             exchanges: restored_exchanges,
             data: TaskImpl::Server(ServerTask {
+                streaming_markdown: None,
                 source: subtask,
                 subagent_params: subagent_call_and_id
                     .map(|(call, tool_call_id)| SubagentParams { call, tool_call_id }),
@@ -429,6 +437,7 @@ impl Task {
             id: TaskId(subtask.id.clone()),
             exchanges: vec![],
             data: TaskImpl::Server(ServerTask {
+                streaming_markdown: None,
                 source: subtask,
                 subagent_params: subagent_call_and_id
                     .map(|(call, tool_call_id)| SubagentParams { call, tool_call_id }),
@@ -679,9 +688,16 @@ impl Task {
     }
 
     fn try_get_source_mut(&mut self) -> Result<&mut api::Task, UpdateTaskError> {
-        let TaskImpl::Server(ServerTask { source, .. }) = &mut self.data else {
+        let TaskImpl::Server(ServerTask {
+            source,
+            streaming_markdown,
+            ..
+        }) = &mut self.data
+        else {
             return Err(UpdateTaskError::TaskNotInitialized);
         };
+        // 替换、移动或删除源消息后，不能继续复用旧的流式解析边界。
+        *streaming_markdown = None;
         Ok(source)
     }
 
@@ -816,6 +832,9 @@ impl Task {
         current_comments: Option<&CodeReview>,
         mask: FieldMask,
     ) -> Result<&api::Message, UpdateTaskError> {
+        if let Some(idx) = self.append_text_content(&message, exchange_id, &mask)? {
+            return Ok(&self.try_get_source()?.messages[idx]);
+        }
         let Some((idx, existing_message)) = self
             .try_get_source()?
             .messages
@@ -845,6 +864,88 @@ impl Task {
         let source = self.try_get_source_mut()?;
         source.messages[idx] = updated_message;
         Ok(&source.messages[idx])
+    }
+
+    fn append_text_content(
+        &mut self,
+        patch: &api::Message,
+        exchange_id: AIAgentExchangeId,
+        mask: &FieldMask,
+    ) -> Result<Option<usize>, UpdateTaskError> {
+        // 多字段或重复字段 mask 保留通用 FieldMask 的逐路径语义。
+        let [path] = mask.paths.as_slice() else {
+            return Ok(None);
+        };
+        if path != "agent_output.text" && path != "agent_reasoning.reasoning" {
+            return Ok(None);
+        }
+        let TaskImpl::Server(server) = &mut self.data else {
+            return Err(UpdateTaskError::TaskNotInitialized);
+        };
+        let (source_index, source) = server
+            .source
+            .messages
+            .iter_mut()
+            .enumerate()
+            .find(|(_, message)| message.id == patch.id)
+            .ok_or(UpdateTaskError::MessageNotFound)?;
+        let exchange = self
+            .exchanges
+            .iter()
+            .find(|exchange| exchange.id == exchange_id)
+            .ok_or(UpdateTaskError::ExchangeNotFound)?;
+        let AIAgentOutputStatus::Streaming {
+            output: Some(output),
+        } = &exchange.output_status
+        else {
+            return Ok(None);
+        };
+        let mut output = output.get_mut();
+        let Some(rendered) = output
+            .messages
+            .iter_mut()
+            .find(|message| message.id.0 == patch.id)
+        else {
+            return Ok(None);
+        };
+        let (text, delta, sections) = match (
+            source.message.as_mut(),
+            patch.message.as_ref(),
+            &mut rendered.message,
+        ) {
+            (
+                Some(Message::AgentOutput(source)),
+                Some(Message::AgentOutput(patch)),
+                AIAgentOutputMessageType::Text(rendered),
+            ) if path == "agent_output.text" => {
+                (&mut source.text, &patch.text, &mut rendered.sections)
+            }
+            (
+                Some(Message::AgentReasoning(source)),
+                Some(Message::AgentReasoning(patch)),
+                AIAgentOutputMessageType::Reasoning { text: rendered, .. },
+            ) if path == "agent_reasoning.reasoning" => (
+                &mut source.reasoning,
+                &patch.reasoning,
+                &mut rendered.sections,
+            ),
+            _ => return Ok(None),
+        };
+        if server
+            .streaming_markdown
+            .as_ref()
+            .is_none_or(|(cached_exchange, message_id, _)| {
+                *cached_exchange != exchange_id || message_id != &patch.id
+            })
+        {
+            server.streaming_markdown =
+                Some((exchange_id, patch.id.clone(), StreamingMarkdown::default()));
+        }
+        text.push_str(delta);
+        if let Some((_, _, parser)) = &mut server.streaming_markdown {
+            parser.update(text, sections);
+        }
+        Ok(Some(source_index))
     }
 
     pub(super) fn remove_exchange(
@@ -1099,3 +1200,7 @@ impl AIAgentExchange {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "task_tests.rs"]
+mod tests;

@@ -3256,7 +3256,8 @@ fn read_sqlite_data(
 
     let ai_queries = read_ai_queries(conn)?;
 
-    let multi_agent_conversations = read_agent_conversations(conn)?;
+    let (multi_agent_conversations, historical_agent_conversations) =
+        read_agent_conversations(conn, &app_state)?;
     let projects = get_all_projects(conn)?;
     let project_rules = get_all_project_rules(conn)?;
     let ignored_suggestions = get_all_ignored_suggestions(conn)?;
@@ -3275,6 +3276,7 @@ fn read_sqlite_data(
         experiments: server_experiments,
         ai_queries,
         multi_agent_conversations,
+        historical_agent_conversations,
         projects,
         project_rules,
         ignored_suggestions,

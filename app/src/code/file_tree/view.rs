@@ -280,6 +280,8 @@ pub struct FileTreeView {
     /// [`LocalRepoMetadataModel`] for file watching.
     #[cfg(feature = "local_fs")]
     registered_lazy_loaded_paths: HashSet<StandardizedPath>,
+    #[cfg(feature = "local_fs")]
+    pending_local_directory_loads: HashMap<(StandardizedPath, StandardizedPath), Arc<()>>,
     /// Directory the view wants to focus once its entry becomes available.
     ///
     /// Set when a descendant path is absorbed into an ancestor root but the
@@ -541,18 +543,8 @@ impl FileTreeView {
                     .collect();
 
                 if !root_paths.is_empty() {
-                    let id = RepositoryIdentifier::Local(std_path.clone());
-                    if let Some(state) = RepoMetadataModel::as_ref(ctx).get_repository(&id, ctx) {
-                        for root_path in root_paths {
-                            if let Some(root_dir) = self.root_directories.get_mut(&root_path) {
-                                root_dir.entry = state.entry.clone();
-                            }
-                        }
-
-                        self.rebuild_flattened_items();
-                        self.apply_pending_focus_target();
-                        ctx.notify();
-                    }
+                    self.update_directory_contents(&root_paths, false, ctx);
+                    self.apply_pending_focus_target();
                 }
             }
             RepoMetadataEvent::UpdatingRepositoryFailed {
@@ -694,6 +686,8 @@ impl FileTreeView {
             explicitly_collapsed: HashMap::new(),
             #[cfg(feature = "local_fs")]
             registered_lazy_loaded_paths: HashSet::new(),
+            #[cfg(feature = "local_fs")]
+            pending_local_directory_loads: HashMap::new(),
             pending_focus_target: None,
         };
 
@@ -1386,27 +1380,16 @@ impl FileTreeView {
         }
 
         let dir_path = target_item.path().clone();
-        let load_result =
-            self.repository_metadata_model
-                .update(ctx, |model: &mut RepoMetadataModel, ctx| {
-                    model.load_directory(&backing_root, &dir_path, ctx)
-                });
-        if matches!(
-            load_result,
-            Err(repo_metadata::RepoMetadataError::BuildTree(
-                repo_metadata::BuildTreeError::ExceededMaxFileLimit,
-            ))
-        ) {
-            Self::show_exceeded_file_limit_toast(ctx);
+        let key = (backing_root.clone(), dir_path.clone());
+        if self.pending_local_directory_loads.contains_key(&key) {
+            return;
         }
-        if let Err(error) = load_result {
-            log::warn!("Failed to load directory {dir_path}: {error}");
-        }
-
-        if let Some(state) = RepoMetadataModel::as_ref(ctx).get_repository(&backing_id, ctx) {
-            if let Some(root_dir) = self.root_directories.get_mut(root_path) {
-                root_dir.entry = state.entry.clone();
-            }
+        let load_result = self.repository_metadata_model.update(ctx, |model, ctx| {
+            model.load_directory_in_background(&backing_root, &dir_path, ctx)
+        });
+        match load_result {
+            Ok(task) => self.observe_local_directory_load(key, task, false, ctx),
+            Err(error) => log::warn!("Failed to load directory {dir_path}: {error}"),
         }
     }
 
@@ -1527,24 +1510,24 @@ impl FileTreeView {
         // When the file tree is active, index the lazy-loaded path through the
         // model so that a file watcher is started.
         if self.is_active && !self.registered_lazy_loaded_paths.contains(path) {
-            let index_result = self
-                .repository_metadata_model
-                .update(ctx, |model: &mut RepoMetadataModel, ctx| {
-                    model.index_lazy_loaded_path(path, ctx)
-                });
-            if matches!(
-                index_result,
-                Err(repo_metadata::RepoMetadataError::BuildTree(
-                    repo_metadata::BuildTreeError::ExceededMaxFileLimit,
-                ))
-            ) {
-                Self::show_exceeded_file_limit_toast(ctx);
-            }
-            if let Err(error) = &index_result {
-                log::warn!("Failed to index lazy-loaded path {path}: {error}");
-            }
-            if RepoMetadataModel::as_ref(ctx).is_lazy_loaded_path(path, ctx) {
-                self.registered_lazy_loaded_paths.insert(path.clone());
+            let index_result =
+                self.repository_metadata_model
+                    .update(ctx, |model: &mut RepoMetadataModel, ctx| {
+                        model.index_lazy_loaded_path_in_background(path, ctx)
+                    });
+            match index_result {
+                Ok(task) => {
+                    if RepoMetadataModel::as_ref(ctx).is_lazy_loaded_path(path, ctx) {
+                        self.registered_lazy_loaded_paths.insert(path.clone());
+                        self.observe_local_directory_load(
+                            (path.clone(), path.clone()),
+                            task,
+                            true,
+                            ctx,
+                        );
+                    }
+                }
+                Err(error) => log::warn!("Failed to index lazy-loaded path {path}: {error}"),
             }
         }
 
@@ -1558,6 +1541,56 @@ impl FileTreeView {
                 None => Self::create_empty_entry(path),
             };
         }
+    }
+
+    #[cfg(feature = "local_fs")]
+    fn observe_local_directory_load(
+        &mut self,
+        key: (StandardizedPath, StandardizedPath),
+        task: repo_metadata::local_model::DirectoryLoadTask,
+        initial_root: bool,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let token = Arc::new(());
+        self.pending_local_directory_loads
+            .insert(key.clone(), token.clone());
+        ctx.spawn(task, move |view, result, ctx| {
+            if !view
+                .pending_local_directory_loads
+                .get(&key)
+                .is_some_and(|current| Arc::ptr_eq(current, &token))
+            {
+                return;
+            }
+            view.pending_local_directory_loads.remove(&key);
+            let Err(error) = result else {
+                return;
+            };
+            if matches!(error.as_ref(), repo_metadata::RepoMetadataError::IoError(error)
+                if error.kind() == std::io::ErrorKind::Interrupted)
+            {
+                return;
+            }
+            if initial_root {
+                view.registered_lazy_loaded_paths.remove(&key.0);
+            }
+            if !view
+                .root_directories
+                .values()
+                .any(|root| **root.entry.root_directory() == key.0)
+            {
+                return;
+            }
+            if matches!(
+                error.as_ref(),
+                repo_metadata::RepoMetadataError::BuildTree(
+                    repo_metadata::BuildTreeError::ExceededMaxFileLimit
+                )
+            ) {
+                Self::show_exceeded_file_limit_toast(ctx);
+            }
+            log::warn!("Failed to load directory {}: {error}", key.1);
+        });
     }
 
     fn create_empty_entry(path: &StandardizedPath) -> FileTreeEntry {
