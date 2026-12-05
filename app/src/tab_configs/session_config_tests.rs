@@ -42,6 +42,7 @@ fn cli_agent_command_prefix_delegates() {
 
 #[test]
 fn terminal_no_worktree() {
+    crate::i18n::init(Some("en"));
     let config = build_tab_config(
         &SessionType::Terminal,
         Path::new("/home/user/project"),
@@ -238,7 +239,7 @@ fn render_terminal_produces_correct_pane_template() {
         ..
     } = pane_template
     {
-        assert_eq!(cwd, std::path::PathBuf::from("/home/user/project"));
+        assert_eq!(cwd, Some(std::path::PathBuf::from("/home/user/project")));
         assert!(commands.is_empty());
     } else {
         panic!("Expected PaneTemplate variant");
@@ -317,6 +318,7 @@ fn write_tab_config_creates_file_with_correct_naming() {
 
 #[test]
 fn write_tab_config_content_is_valid_toml() {
+    crate::i18n::init(Some("en"));
     let dir = tempfile::tempdir().expect("Should create temp dir");
     let config = build_tab_config(
         &SessionType::CliAgent(CLIAgent::Claude),

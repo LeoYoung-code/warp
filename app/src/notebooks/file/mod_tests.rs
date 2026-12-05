@@ -333,3 +333,128 @@ fn test_markdown_toggle_shortcut_only_handled_for_toggleable_files() {
         );
     });
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn markdown_preview_scrolls_wide_tables_and_keeps_paragraphs_wrapped() {
+    use crate::notebooks::editor::view::EditorViewAction;
+    use warp_editor::render::model::{BlockItem, WidthSetting};
+    use warpui::{units::Pixels, TypedActionView};
+
+    // 默认测试字体返回空字形，无法验证真实换行；用原生字体验证实际排版。
+    // 表格开关的测试覆盖是线程局部状态，局部单线程池使并行布局也处于同一覆盖范围。
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    pool.install(|| {
+        App::test((), |mut app| async move {
+            app.update(|ctx| {
+                warpui::fonts::Cache::handle(ctx).update(ctx, |cache, _ctx| {
+                    *cache =
+                        warpui::fonts::Cache::new(Box::new(warpui::platform::mac::FontDB::new()));
+                    cache
+                        .get_or_load_system_font("Menlo")
+                        .expect("应能加载等宽字体");
+                    cache
+                        .get_or_load_system_font("Helvetica")
+                        .expect("应能加载界面字体");
+                });
+            });
+            init_app(&mut app);
+            let _tables = crate::features::FeatureFlag::MarkdownTables.override_enabled(true);
+            let paragraph =
+                "Markdown paragraphs should wrap at the viewport width. 中文正文应自动换行。 "
+                    .repeat(100);
+            let columns = (1..=12)
+                .map(|n| format!("Wide table column {n} 中文列"))
+                .collect::<Vec<_>>();
+            let markdown = format!(
+                "| {} |\n| {} |\n| {} |\n\n{paragraph}\n",
+                columns.join(" | "),
+                vec!["---"; columns.len()].join(" | "),
+                columns.join(" | "),
+            );
+            let (window_id, view) =
+                app.add_window(WindowStyle::NotStealFocus, FileNotebookView::new);
+            let (editor, state) = view.update(&mut app, |view, ctx| {
+                view.open_static("wide-table.md", &markdown, ctx);
+                let editor = view.editor.clone();
+                let state = editor
+                    .as_ref(ctx)
+                    .model()
+                    .as_ref(ctx)
+                    .render_state()
+                    .clone();
+                (editor, state)
+            });
+            app.read(|ctx| state.as_ref(ctx).layout_complete()).await;
+            for _ in 0..3 {
+                app.update(|ctx| {
+                    ctx.presenter(window_id).unwrap().borrow_mut().build_scene(
+                        vec2f(400., 300.),
+                        1.,
+                        None,
+                        ctx,
+                    );
+                });
+                Timer::after(Duration::from_millis(10)).await;
+                app.read(|ctx| state.as_ref(ctx).layout_complete()).await;
+            }
+            app.read(|ctx| {
+                let state = state.as_ref(ctx);
+                assert_eq!(state.width_setting(), WidthSetting::FitViewport);
+                let horizontal = state.scroll_data_horizontal();
+                let content = state.content();
+                let table = content
+                    .block_items()
+                    .find_map(|block| match block {
+                        BlockItem::Table(table) => Some(table),
+                        _ => None,
+                    })
+                    .expect("完整解析与布局后应保留富表格");
+                assert!(
+                    horizontal.total_size > horizontal.visible_px,
+                    "宽表格应超出视口：总宽={}，视口={}，表格固有宽={}",
+                    horizontal.total_size.as_f32(),
+                    horizontal.visible_px.as_f32(),
+                    table.width().as_f32(),
+                );
+                assert_eq!(
+                    table.viewport_width(horizontal.visible_px),
+                    table.width(),
+                    "宽表格应由外层滚动，不再产生内层横滚"
+                );
+                let paragraph = content
+                    .block_items()
+                    .find_map(|block| match block {
+                        BlockItem::Paragraph(paragraph) => Some(paragraph),
+                        _ => None,
+                    })
+                    .expect("应保留普通正文段落");
+                assert!(paragraph.height().as_f32() > paragraph.first_line_height() * 2.);
+                assert!(
+                    paragraph.width() <= horizontal.visible_px,
+                    "正文应继续按视口换行"
+                );
+            });
+            editor.update(&mut app, |editor, ctx| {
+                editor.handle_action(&EditorViewAction::ScrollHorizontal(Pixels::new(-120.)), ctx);
+            });
+            let scrolled = app.read(|ctx| state.as_ref(ctx).scroll_data_horizontal().scroll_start);
+            assert!(scrolled > Pixels::zero(), "横向动作应滚动宽表格");
+            editor.update(&mut app, |editor, ctx| {
+                editor.handle_action(
+                    &EditorViewAction::ScrollHorizontal(Pixels::new(1_000_000.)),
+                    ctx,
+                );
+            });
+            app.read(|ctx| {
+                assert_eq!(
+                    state.as_ref(ctx).scroll_data_horizontal().scroll_start,
+                    Pixels::zero()
+                )
+            });
+        })
+    });
+}

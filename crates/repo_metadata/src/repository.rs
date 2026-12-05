@@ -1,11 +1,9 @@
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-
-#[cfg(feature = "local_fs")]
-use std::path::Path;
 
 use futures::future::ready;
 #[cfg(feature = "local_fs")]
@@ -322,6 +320,13 @@ impl Repository {
         // Check if path matches gitignore patterns
         let is_dir = path.is_dir();
         matches_gitignores(path, is_dir, &self.gitignores, true)
+    }
+
+    /// 未启用本地文件系统时没有已加载的忽略规则。
+    #[cfg(not(feature = "local_fs"))]
+    pub fn check_gitignore_status(&self, path: &Path) -> bool {
+        let _ = path;
+        false
     }
 }
 

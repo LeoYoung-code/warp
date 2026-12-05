@@ -26,6 +26,7 @@ use crate::util::truncation::truncate_from_end;
 use crate::window_settings::WindowSettings;
 use crate::workspace::sync_inputs::SyncedInputState;
 use crate::workspace::tab_settings::{TabCloseButtonPosition, TabSettings};
+use crate::workspace::view::TAB_BAR_HEIGHT;
 use crate::workspace::{
     PaneViewLocator, TabBarDropTargetData, TabBarLocation, TabContextMenuAnchor, WorkspaceAction,
 };
@@ -53,6 +54,7 @@ use warpui::{AppContext, SingletonEntity, ViewHandle};
 
 pub const TAB_BAR_BORDER_HEIGHT: f32 = 1.0;
 const TAB_INDICATOR_HEIGHT: f32 = 14.0;
+const COMPACT_TAB_HEIGHT: f32 = 20.0;
 
 /// True when the user has opted into vertical tabs and the feature flag is on.
 /// Exposed so binding-description overrides in `workspace/mod.rs` and context-
@@ -545,6 +547,7 @@ pub struct TabComponent<'a> {
     ///     flicker), and
     ///   * does not act as its own draggable / drop target.
     for_drag_ghost: bool,
+    compact_horizontal_tabs: bool,
 }
 
 /// Structure that holds TabComponent styles.
@@ -700,6 +703,7 @@ impl<'a> TabComponent<'a> {
             is_drag_target,
             background_opacity,
             for_drag_ghost: false,
+            compact_horizontal_tabs: *TabSettings::as_ref(ctx).compact_horizontal_tabs,
         }
     }
 
@@ -1368,9 +1372,11 @@ impl<'a> TabComponent<'a> {
         .finish();
 
         let mut tab = Container::new(stack)
-            .with_vertical_padding(2.)
+            .with_vertical_padding(if self.compact_horizontal_tabs { 0. } else { 2. })
             .with_background(background_color);
-        if FeatureFlag::NewTabStyling.is_enabled() {
+        if self.compact_horizontal_tabs {
+            tab = tab.with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.)));
+        } else if FeatureFlag::NewTabStyling.is_enabled() {
             let is_first_tab = self.tab_index == 0;
             tab = tab.with_border(
                 Border::all(1.)
@@ -1423,6 +1429,7 @@ impl UiComponent for TabComponent<'_> {
 
     fn build(self) -> Self::ElementType {
         let appearance = self.appearance;
+        let compact_horizontal_tabs = self.compact_horizontal_tabs;
         let tab_mouse_state = self.tab.tab_mouse_state.clone();
         let tab_index = self.tab_index;
         let is_tab_being_renamed = self.is_tab_being_renamed();
@@ -1613,7 +1620,7 @@ impl UiComponent for TabComponent<'_> {
         } else {
             // Use dynamic sizing when not hovering
             ConstrainedBox::new(tab.finish())
-                .with_max_width(200.)
+                .with_max_width(if compact_horizontal_tabs { 170. } else { 200. })
                 .finish()
         };
 
@@ -1644,7 +1651,19 @@ impl UiComponent for TabComponent<'_> {
             SavePosition::new(tab_with_drag, &tab_position_id(tab_index)).finish()
         };
 
-        if FeatureFlag::NewTabStyling.is_enabled() {
+        if compact_horizontal_tabs {
+            Shrinkable::new(
+                1.,
+                Container::new(
+                    ConstrainedBox::new(full_tab)
+                        .with_height(COMPACT_TAB_HEIGHT)
+                        .finish(),
+                )
+                .with_vertical_margin((TAB_BAR_HEIGHT - COMPACT_TAB_HEIGHT) / 2.)
+                .with_horizontal_margin(2.)
+                .finish(),
+            )
+        } else if FeatureFlag::NewTabStyling.is_enabled() {
             Shrinkable::new(1.0, full_tab)
         } else {
             Shrinkable::new(

@@ -54,6 +54,21 @@ fn test_wildcard_pattern_no_match() {
 }
 
 #[test]
+fn wildcard_question_and_literal_count_characters_not_bytes() {
+    assert!(match_wildcard_pattern("é", "??").is_none());
+    assert!(match_wildcard_pattern("é", "?").is_some());
+    assert!(match_wildcard_pattern("a", "??").is_none());
+    assert!(match_wildcard_pattern("aé", "a??").is_none());
+    assert!(match_wildcard_pattern("aé", "?é").is_some());
+    assert!(match_wildcard_pattern("é", "*??").is_none());
+    assert!(match_wildcard_pattern("aé", "*?é").is_some());
+    assert!(match_wildcard_pattern("中", "???").is_none());
+    assert!(match_wildcard_pattern("中文", "??").is_some());
+    assert!(match_wildcard_pattern("中文", "?文").is_some());
+    assert!(match_wildcard_pattern("中", "*??").is_none());
+}
+
+#[test]
 fn test_wildcard_pattern_case_insensitive() {
     let result = match_wildcard_pattern_case_insensitive("Button.RS", "*.rs");
     assert!(result.is_some());

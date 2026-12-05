@@ -262,14 +262,19 @@ impl FileNotebookView {
 
         let editor_model = ctx.add_model(|ctx| {
             let styles = rich_text_styles(Appearance::as_ref(ctx), FontSettings::as_ref(ctx));
-            NotebooksEditorModel::new(styles, window_id, ctx)
+            let mut model = NotebooksEditorModel::new(styles, window_id, ctx);
+            model.set_container_scrolls_horizontally(ctx);
+            model
         });
         let editor = ctx.add_typed_action_view(|ctx| {
             let mut view = RichTextEditorView::new(
                 view_position_id.clone(),
                 editor_model,
                 links.clone(),
-                RichTextEditorConfig::default(),
+                RichTextEditorConfig {
+                    horizontal_scrolling: true,
+                    ..Default::default()
+                },
                 ctx,
             );
             view.set_interaction_state(InteractionState::Selectable, ctx);

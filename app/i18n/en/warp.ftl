@@ -4722,3 +4722,7 @@ code-review-diff-original = Original
 code-review-diff-modified = Modified
 code-review-diff-original-help = Original file in a split diff. Blank rows stand for lines that exist only in the modified file.
 code-review-diff-modified-help = Modified file in a split diff. Blank rows stand for lines that exist only in the original file.
+
+toggle-suffix-compact-horizontal-tabs = compact horizontal tabs
+settings-appearance-compact-horizontal-tabs-label = Compact horizontal tabs
+settings-appearance-compact-horizontal-tabs-description = Use smaller, rounded tabs in the horizontal tab bar.

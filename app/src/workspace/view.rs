@@ -8,7 +8,7 @@ pub(crate) mod left_panel;
 pub(crate) mod onboarding;
 pub(crate) mod right_panel;
 pub(crate) mod server_file_browser;
-mod startup_directory;
+pub(crate) mod startup_directory;
 #[cfg(test)]
 #[path = "view_test.rs"]
 mod tests;
@@ -3159,6 +3159,7 @@ impl Workspace {
                 ctx.notify();
             }
             TabSettingsChangedEvent::ShowIndicatorsButton { .. }
+            | TabSettingsChangedEvent::CompactHorizontalTabs { .. }
             | TabSettingsChangedEvent::NewTabPlacement { .. }
             | TabSettingsChangedEvent::TabCloseButtonPosition { .. }
             | TabSettingsChangedEvent::PreserveActiveTabColor { .. } => {
@@ -6251,8 +6252,12 @@ impl Workspace {
         let tab_color = tab_config.color;
         let (rendered_title, pane_template) =
             crate::tab_configs::render_tab_config(&tab_config, &param_values, worktree_branch_name);
+        let directory_context = self.new_session_directory_context(Some(ctx.window_id()), ctx);
         self.add_tab_with_pane_layout(
-            PanesLayout::Template(pane_template),
+            PanesLayout::TabConfig {
+                template: pane_template,
+                directory_context,
+            },
             Arc::new(HashMap::new()),
             rendered_title,
             ctx,
@@ -18488,6 +18493,9 @@ impl Workspace {
 
         if *tab_settings.show_indicators.value() {
             context.set.insert(flags::TAB_INDICATORS_FLAG);
+        }
+        if *tab_settings.compact_horizontal_tabs {
+            context.set.insert(flags::COMPACT_HORIZONTAL_TABS_FLAG);
         }
         if *tab_settings.show_code_review_button.value() {
             context.set.insert(flags::SHOW_CODE_REVIEW_BUTTON_FLAG);

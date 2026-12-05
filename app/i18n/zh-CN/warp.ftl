@@ -4625,3 +4625,7 @@ code-review-diff-original = 原始内容
 code-review-diff-modified = 修改后内容
 code-review-diff-original-help = 并排差异中的原始文件。空白行对应仅存在于修改后文件中的行。
 code-review-diff-modified-help = 并排差异中的修改后文件。空白行对应仅存在于原始文件中的行。
+
+toggle-suffix-compact-horizontal-tabs = 紧凑横向标签
+settings-appearance-compact-horizontal-tabs-label = 紧凑横向标签
+settings-appearance-compact-horizontal-tabs-description = 在横向标签栏中使用更小的圆角标签。

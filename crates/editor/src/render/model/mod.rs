@@ -466,6 +466,7 @@ pub struct RenderState {
     has_final_trailing_newline: Cell<bool>,
 
     width_setting: WidthSetting,
+    container_scrolls_horizontally: bool,
 
     /// Channel for propagating updates from [`super::element::RichTextElement`] such as the
     /// viewport size.
@@ -1833,6 +1834,7 @@ impl RenderState {
             element_tx,
             layout_tx,
             width_setting: Default::default(),
+            container_scrolls_horizontally: false,
             saved_positions: SavedPositions::new(entity_id),
             buffer_version: RefCell::new(Default::default()),
             lazy_layout,
@@ -1933,7 +1935,18 @@ impl RenderState {
     /// horizontal scroll (for example, wide Markdown tables) should render at full intrinsic
     /// width in that case.
     pub fn container_scrolls_horizontally(&self) -> bool {
-        matches!(self.width_setting, WidthSetting::InfiniteWidth)
+        self.container_scrolls_horizontally
+            || matches!(self.width_setting, WidthSetting::InfiniteWidth)
+    }
+
+    /// 允许表格使用固有宽度，由外层横向滚动；普通段落仍按视口宽度换行。
+    /// 调用者应在设置变化后重建布局。
+    pub fn set_container_scrolls_horizontally(&mut self, enabled: bool) -> bool {
+        if self.container_scrolls_horizontally == enabled {
+            return false;
+        }
+        self.container_scrolls_horizontally = enabled;
+        true
     }
 
     pub fn layout_options(&self) -> RenderLayoutOptions {
@@ -3020,9 +3033,11 @@ impl RenderState {
                 }
             };
 
-        // We should not autoscroll if the width is fitting viewport.
+        // 表格由外层横向滚动时，查找结果也必须能进入可见区域。
         let should_autoscroll_horizontally =
-            !matches!(self.width_setting, WidthSetting::FitViewport) && !vertical_autoscroll_only;
+            (!matches!(self.width_setting, WidthSetting::FitViewport)
+                || self.container_scrolls_horizontally)
+                && !vertical_autoscroll_only;
         if self.viewport.autoscroll(
             in_line_selection_start,
             in_line_selection_end,

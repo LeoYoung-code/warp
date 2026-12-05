@@ -1,10 +1,95 @@
 use async_channel::{unbounded, Receiver};
+use repo_metadata::DirectoryWatcher;
 use warpui::{r#async::block_on, App, ModelHandle};
 
 // lib_tests.rs
 use super::*;
 
 const WRITE_TEST_PATH: &str = "test_data/test_write/";
+
+/// 同时覆盖已有仓库订阅和首次打开忽略文件，验证真实磁盘变化仍能触发重载。
+fn assert_ignored_file_reloads(path: &str, repo_roots: &[&str], tracked_file_first: bool) {
+    let directory = tempfile::tempdir().expect("创建测试目录");
+    let root = directory.path().canonicalize().expect("规范化测试目录");
+    let path = root.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).expect("创建文件目录");
+    std::fs::write(root.join(".gitignore"), "ignored/\n").expect("写入忽略规则");
+    std::fs::write(root.join("tracked.md"), "# tracked").expect("写入跟踪文件");
+    std::fs::write(&path, "# original").expect("写入忽略文件");
+    let repo_roots: Vec<_> = repo_roots.iter().map(|repo| root.join(repo)).collect();
+
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|_| DetectedRepositories::default());
+        let watcher = app.add_singleton_model(DirectoryWatcher::new);
+        let files = app.add_singleton_model(FileModel::new);
+        for repo_root in repo_roots {
+            let repo_root = StandardizedPath::from_local_canonicalized(&repo_root).unwrap();
+            DetectedRepositories::handle(&app).update(&mut app, |repositories, _| {
+                repositories.insert_test_repo_root(repo_root.clone());
+            });
+            watcher
+                .update(&mut app, |watcher, ctx| {
+                    watcher.add_directory(repo_root, ctx)
+                })
+                .expect("注册仓库");
+        }
+        let file_id = files.update(&mut app, |model, ctx| {
+            if tracked_file_first {
+                model.open(&root.join("tracked.md"), true, ctx);
+            }
+            let file_id = model.open(&path, true, ctx);
+            assert!(
+                model.file_state.get_local(file_id).unwrap().watcher_type
+                    == WatcherType::Individual
+            );
+            file_id
+        });
+
+        let (sender, receiver) = unbounded();
+        let timeout_sender = sender.clone();
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&files, move |_, event, _| {
+                if let FileModelEvent::FileUpdated { id, content, .. } = event {
+                    if *id == file_id && content == "# changed" {
+                        let _ = sender.try_send(true);
+                    }
+                }
+            });
+        });
+        let (stop, stopped) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            for _ in 0..20 {
+                match stopped.recv_timeout(Duration::from_millis(250)) {
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        std::fs::write(&path, "# changed").expect("更新忽略文件");
+                    }
+                    Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            let _ = timeout_sender.try_send(false);
+        });
+        let reloaded = receiver.recv().await.expect("接收文件更新结果");
+        let _ = stop.send(());
+        writer.join().expect("结束文件更新线程");
+        assert!(reloaded, "被忽略文件未收到真实磁盘更新");
+        drop(directory);
+    });
+}
+
+#[test]
+fn test_gitignored_file_reloads() {
+    assert_ignored_file_reloads("ignored/test.md", &["."], true);
+}
+
+#[test]
+fn test_first_opened_gitignored_file_reloads() {
+    assert_ignored_file_reloads("ignored/test.md", &["."], false);
+}
+
+#[test]
+fn test_file_in_worktree_ignored_by_parent_repo_reloads() {
+    assert_ignored_file_reloads("ignored/worktree/test.md", &[".", "ignored/worktree"], true);
+}
 
 /// This enum is used so that we can pass the event through the async channel.
 /// io::Error is not clonable, so we can't clone the FileModelEvent.

@@ -211,6 +211,11 @@ impl platform::Delegate for AppDelegate {
                 Cursor::ClosedHand => msg_send![class!(NSCursor), closedHandCursor],
                 Cursor::DragCopy => msg_send![class!(NSCursor), dragCopyCursor],
             };
+            // 查询 AppKit 当前指针，避免重绘重复设置，也能感知原生代码切换的指针。
+            let current_cursor: id = msg_send![class!(NSCursor), currentCursor];
+            if current_cursor == cursor {
+                return;
+            }
             let () = msg_send![cursor, set];
         }
     }

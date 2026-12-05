@@ -2892,3 +2892,53 @@ fn external_history_handoff_preserves_custom_and_ai_command_search() {
 
 #[path = "view/worktree_panel/workspace_tests.rs"]
 mod worktree_panel_workspace_tests;
+
+#[test]
+fn panes_sidebar_search_matches_custom_tab_title_without_losing_pane_matches() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        TabSettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings
+                .vertical_tabs_display_granularity
+                .set_value(
+                    crate::workspace::tab_settings::VerticalTabsDisplayGranularity::Panes,
+                    ctx,
+                )
+                .unwrap();
+        });
+        let workspace = mock_workspace(&mut app);
+        workspace.update(&mut app, |workspace, ctx| {
+            workspace.add_terminal_tab(false, ctx)
+        });
+        let pane_group = workspace.read(&app, |workspace, _| workspace.tabs[0].pane_group.clone());
+        pane_group.update(&mut app, |group, ctx| group.set_title("部署 Deploy", ctx));
+        let pane_configuration = pane_group.read(&app, |group, _| {
+            group
+                .pane_by_id(group.visible_pane_ids()[0])
+                .unwrap()
+                .pane_configuration()
+        });
+        pane_configuration.update(&mut app, |configuration, ctx| {
+            configuration.set_custom_vertical_tabs_title("日志 logs", ctx);
+        });
+        workspace.read(&app, |workspace, ctx| {
+            for query in ["部署", "DEPLOY", "日志", "logs"] {
+                let mut state = vertical_tabs::VerticalTabsPanelState::default();
+                state.search_query = query.to_string();
+                assert_eq!(
+                    state.matching_tab_indices(&workspace.tabs, workspace.active_tab_index, ctx),
+                    vec![0],
+                    "{query}"
+                );
+            }
+            let mut state = vertical_tabs::VerticalTabsPanelState::default();
+            state.search_query = "不存在的名称".to_string();
+            assert!(state
+                .matching_tab_indices(&workspace.tabs, workspace.active_tab_index, ctx)
+                .is_empty());
+        });
+    });
+}
+
+#[path = "view/tab_config_directory_tests.rs"]
+mod tab_config_directory_tests;

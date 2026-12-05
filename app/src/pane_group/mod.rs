@@ -140,6 +140,7 @@ use crate::workflows::{WorkflowSelectionSource, WorkflowSource, WorkflowType};
 use crate::palette::PaletteMode;
 use crate::terminal::model::terminal_model::ConversationTranscriptViewerStatus;
 use crate::terminal::{TerminalManager, TerminalModel, TerminalView};
+use crate::workspace::view::startup_directory::NewSessionDirectoryContext;
 use crate::workspace::{
     self, CommandSearchOptions, PaneViewLocator, TabBarLocation, WorkspaceAction,
 };
@@ -774,6 +775,10 @@ pub enum PanesLayout {
     SingleTerminal(Box<NewTerminalOptions>),
     Snapshot(Box<PaneNodeSnapshot>),
     Template(PaneTemplateType),
+    TabConfig {
+        template: PaneTemplateType<Option<PathBuf>>,
+        directory_context: NewSessionDirectoryContext,
+    },
     AmbientAgent,
 }
 
@@ -1163,8 +1168,9 @@ impl PaneGroup {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn pane_tree_from_template(
-        root: PaneTemplateType,
+    fn pane_tree_from_template<Cwd: Into<Option<PathBuf>>>(
+        root: PaneTemplateType<Cwd>,
+        directory_context: Option<&NewSessionDirectoryContext>,
         resources: TerminalViewResources,
         ctx: &mut ViewContext<PaneGroup>,
         pane_contents: &mut HashMap<PaneId, Box<dyn AnyPaneContent>>,
@@ -1176,6 +1182,7 @@ impl PaneGroup {
         let (leftmost_pane_id, pane_data, initial_focus) =
             PaneGroup::pane_tree_from_template_recursive(
                 root,
+                directory_context,
                 resources,
                 ctx,
                 pane_contents,
@@ -1199,8 +1206,9 @@ impl PaneGroup {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn pane_tree_from_template_recursive(
-        root: PaneTemplateType,
+    fn pane_tree_from_template_recursive<Cwd: Into<Option<PathBuf>>>(
+        root: PaneTemplateType<Cwd>,
+        directory_context: Option<&NewSessionDirectoryContext>,
         resources: TerminalViewResources,
         ctx: &mut ViewContext<PaneGroup>,
         pane_contents: &mut HashMap<PaneId, Box<dyn AnyPaneContent>>,
@@ -1234,9 +1242,17 @@ impl PaneGroup {
                         Self::create_ambient_agent_terminal(resources, view_size, ctx)
                     }
                     PaneMode::Terminal | PaneMode::Agent => PaneGroup::create_session(
-                        // Use cwd from the template iff such path exists, otherwise None
-                        // TODO(CORE-3187): On Windows, support WSL directory restoration.
-                        Some(cwd).filter(|p| p.exists()),
+                        match cwd.into() {
+                            // TODO(CORE-3187): On Windows, support WSL directory restoration.
+                            Some(path) => path.exists().then_some(path),
+                            None => directory_context.and_then(|directory_context| {
+                                directory_context.startup_directory(
+                                    NewSessionSource::Tab,
+                                    chosen_shell.as_ref(),
+                                    ctx,
+                                )
+                            }),
+                        },
                         HashMap::new(),
                         IsSharedSessionCreator::No,
                         resources,
@@ -1327,10 +1343,11 @@ impl PaneGroup {
                     ),
                 };
 
-                for (idx, node) in panes.iter().enumerate() {
+                for (idx, node) in panes.into_iter().enumerate() {
                     let (child_leftmost_pane_id, child, child_focus) =
                         PaneGroup::pane_tree_from_template_recursive(
-                            node.clone(),
+                            node,
+                            directory_context,
                             resources.clone(),
                             ctx,
                             pane_contents,
@@ -2936,10 +2953,25 @@ impl PaneGroup {
             match panes_layout {
                 PanesLayout::Template(template) => Self::pane_tree_from_template(
                     template,
+                    None,
                     resources,
                     ctx,
                     pane_contents,
                     true, // initialize as the leftmost pane
+                    unsupported_banner_model_handle,
+                    view_bounds.size(),
+                    model_event_sender_clone,
+                ),
+                PanesLayout::TabConfig {
+                    template,
+                    directory_context,
+                } => Self::pane_tree_from_template(
+                    template,
+                    Some(&directory_context),
+                    resources,
+                    ctx,
+                    pane_contents,
+                    true,
                     unsupported_banner_model_handle,
                     view_bounds.size(),
                     model_event_sender_clone,

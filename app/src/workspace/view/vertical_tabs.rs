@@ -1012,6 +1012,13 @@ impl VerticalTabsPanelState {
                         )
                     }
                     VerticalTabsResolvedMode::Panes | VerticalTabsResolvedMode::FocusedSession => {
+                        if custom_tab_title_matches_query(
+                            pane_group.custom_title(app).as_deref(),
+                            uses_outer_group_container(display_granularity),
+                            &query_lower,
+                        ) {
+                            return true;
+                        }
                         pane_ids_for_display_granularity(
                             &visible_pane_ids,
                             pane_group.focused_pane_id(app),
@@ -1567,6 +1574,11 @@ fn render_groups(
                         let title_override = (!uses_outer_group_container)
                             .then(|| pane_group.custom_title(app))
                             .flatten();
+                        let tab_title_matches = custom_tab_title_matches_query(
+                            pane_group.custom_title(app).as_deref(),
+                            uses_outer_group_container,
+                            &query_lower,
+                        );
                         let matching_ids: Vec<PaneId> = pane_ids_for_display_granularity(
                             &visible_pane_ids,
                             pane_group.focused_pane_id(app),
@@ -1574,6 +1586,9 @@ fn render_groups(
                         )
                         .into_iter()
                         .filter(|&pane_id| {
+                            if tab_title_matches {
+                                return true;
+                            }
                             let Some(mouse_state) =
                                 state.pane_row_mouse_states.borrow().get(&pane_id).cloned()
                             else {
@@ -2948,6 +2963,16 @@ fn pane_matches_query(props: &PaneProps<'_>, query_lower: &str, app: &AppContext
 
 fn uses_outer_group_container(display_granularity: VerticalTabsDisplayGranularity) -> bool {
     matches!(display_granularity, VerticalTabsDisplayGranularity::Panes)
+}
+
+// 分屏模式把标签名显示在组标题中，搜索时单独匹配，避免覆盖每个分屏自己的名称。
+fn custom_tab_title_matches_query(
+    custom_title: Option<&str>,
+    uses_outer_group_container: bool,
+    query_lower: &str,
+) -> bool {
+    uses_outer_group_container
+        && custom_title.is_some_and(|title| title.to_lowercase().contains(query_lower))
 }
 
 fn search_fragments_contain_query(fragments: &[String], query_lower: &str) -> bool {

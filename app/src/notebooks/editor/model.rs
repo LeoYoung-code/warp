@@ -250,6 +250,16 @@ impl NotebooksEditorModel {
         &self.render_state
     }
 
+    /// 预览中的宽表格交给外层横向滚动，正文继续按视口换行。
+    pub fn set_container_scrolls_horizontally(&mut self, ctx: &mut ModelContext<Self>) {
+        let changed = self.render_state.update(ctx, |state, _ctx| {
+            state.set_container_scrolls_horizontally(true)
+        });
+        if changed {
+            self.rebuild_layout(ctx);
+        }
+    }
+
     pub fn markdown_table_count(&self, ctx: &impl ModelAsRef) -> usize {
         self.render_state.as_ref(ctx).markdown_table_count()
     }

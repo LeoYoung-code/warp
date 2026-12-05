@@ -10,6 +10,38 @@ use std::path::PathBuf;
 use warpui::SingletonEntity;
 use warpui::{AppContext, ViewContext, WindowId};
 
+/// 创建标签前采集的会话目录与 shell，供各个分屏按自身 shell 解析目录设置。
+#[derive(Debug, Default)]
+pub struct NewSessionDirectoryContext {
+    working_directory: Option<PathBuf>,
+    shell: Option<ShellLaunchData>,
+}
+
+impl NewSessionDirectoryContext {
+    pub(crate) fn startup_directory(
+        &self,
+        source: NewSessionSource,
+        chosen_shell: Option<&AvailableShell>,
+        ctx: &AppContext,
+    ) -> Option<PathBuf> {
+        cfg_if::cfg_if! {
+            if #[cfg(feature = "local_tty")] {
+                let is_wsl = new_session_shell(chosen_shell, ctx).wsl_distro().is_some();
+            } else {
+                let is_wsl = false;
+            }
+        }
+        let previous_directory = same_system(self.shell.as_ref(), chosen_shell, ctx)
+            .then(|| self.working_directory.clone())
+            .flatten();
+        SessionSettings::handle(ctx).read(ctx, |settings, _| {
+            settings
+                .working_directory_config
+                .initial_directory_for_new_session(source, previous_directory, is_wsl)
+        })
+    }
+}
+
 impl Workspace {
     /// Helper function to compute the initial directory for a new session
     /// that is inheriting its initial directory from the active session in
@@ -45,12 +77,21 @@ impl Workspace {
     /// session or using the user's custom path setting,
     /// and None if the default startup directory (the user's home directory) should be used.
     pub(super) fn get_new_tab_startup_directory(
-        &mut self,
+        &self,
         new_session_source: NewSessionSource,
         previous_session_window_id: Option<WindowId>,
         chosen_shell: Option<&AvailableShell>,
-        ctx: &mut ViewContext<Self>,
+        ctx: &ViewContext<Self>,
     ) -> Option<PathBuf> {
+        self.new_session_directory_context(previous_session_window_id, ctx)
+            .startup_directory(new_session_source, chosen_shell, ctx)
+    }
+
+    pub(super) fn new_session_directory_context(
+        &self,
+        previous_session_window_id: Option<WindowId>,
+        ctx: &ViewContext<Self>,
+    ) -> NewSessionDirectoryContext {
         // Get the Workspace from the window that hosted the previously-active
         // session.
         let active_session_info = match previous_session_window_id {
@@ -77,31 +118,11 @@ impl Workspace {
             None => None,
         };
 
-        let (prev_session_working_directory, prev_session_shell) =
-            active_session_info.unwrap_or_default();
-
-        cfg_if::cfg_if! {
-            if #[cfg(feature = "local_tty")] {
-                let is_wsl = new_session_shell(chosen_shell, ctx)
-                .wsl_distro()
-                .is_some();
-            } else {
-                let is_wsl = false;
-            }
+        let (working_directory, shell) = active_session_info.unwrap_or_default();
+        NewSessionDirectoryContext {
+            working_directory,
+            shell,
         }
-
-        let is_same_system = same_system(prev_session_shell.as_ref(), chosen_shell, ctx);
-
-        compute_startup_directory_from_prev_session(
-            new_session_source,
-            if is_same_system {
-                prev_session_working_directory
-            } else {
-                None
-            },
-            is_wsl,
-            ctx,
-        )
     }
 }
 
@@ -149,22 +170,6 @@ const fn same_system(
 ) -> bool {
     true
 }
-
-/// Helper function to compute the actual startup directory for the
-/// new session based on the user's settings.
-fn compute_startup_directory_from_prev_session(
-    new_session_source: NewSessionSource,
-    initial_directory_from_prev_session: Option<PathBuf>,
-    ignore_custom_directory: bool,
-    ctx: &ViewContext<Workspace>,
-) -> Option<PathBuf> {
-    SessionSettings::handle(ctx).read(ctx, |settings, _ctx| {
-        settings
-            .working_directory_config
-            .initial_directory_for_new_session(
-                new_session_source,
-                initial_directory_from_prev_session,
-                ignore_custom_directory,
-            )
-    })
-}
+#[cfg(test)]
+#[path = "startup_directory_tests.rs"]
+mod tests;
