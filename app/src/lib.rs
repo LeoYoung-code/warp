@@ -1122,7 +1122,6 @@ fn initialize_app(
         experiments,
         ai_queries,
         multi_agent_conversations,
-        historical_agent_conversations,
         persisted_projects,
         persisted_project_rules,
         persisted_ignored_suggestions,
@@ -1142,7 +1141,6 @@ fn initialize_app(
                 sqlite_data.experiments,
                 sqlite_data.ai_queries,
                 sqlite_data.multi_agent_conversations,
-                sqlite_data.historical_agent_conversations,
                 sqlite_data.projects,
                 sqlite_data.project_rules,
                 sqlite_data.ignored_suggestions,
@@ -1152,7 +1150,6 @@ fn initialize_app(
         })
         .unwrap_or_else(|| {
             (
-                Default::default(),
                 Default::default(),
                 Default::default(),
                 Default::default(),
@@ -1573,18 +1570,12 @@ fn initialize_app(
     timer.mark_interval_end("CLOUD_MODEL_INITIALIZED");
 
     {
-        let histories = &historical_agent_conversations;
-        ctx.add_singleton_model(move |_| {
-            let mut model = BlocklistAIHistoryModel::new(ai_queries, &[]);
-            model.initialize_historical_conversation_summaries(histories);
-            model
-        });
+        let conversations = &multi_agent_conversations;
+        ctx.add_singleton_model(move |_| BlocklistAIHistoryModel::new(ai_queries, conversations));
     }
     {
-        let (restored, failed_to_restore) = RestoredAgentConversations::new(
-            multi_agent_conversations,
-            &historical_agent_conversations,
-        );
+        let (restored, failed_to_restore) =
+            RestoredAgentConversations::new(multi_agent_conversations);
         // 把无法转换的持久化会话从 sqlite 中清理掉,避免每次启动都重复尝试 + 打 warn
         if !failed_to_restore.is_empty() {
             if let Some(sender) =

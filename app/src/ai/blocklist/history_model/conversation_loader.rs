@@ -14,7 +14,6 @@ use crate::ai::agent::conversation::{
 };
 use crate::ai::agent::task::Task;
 use crate::persistence::model::{AgentConversation, AgentConversationData};
-use crate::persistence::AgentConversationHistory;
 use crate::terminal::model::block::SerializedBlock;
 
 #[cfg(feature = "local_fs")]
@@ -202,23 +201,8 @@ impl BlocklistAIHistoryModel {
         &mut self,
         conversations: &[AgentConversation],
     ) {
-        self.initialize_historical_conversation_iter(conversations.iter());
-    }
-
-    pub(crate) fn initialize_historical_conversation_summaries(
-        &mut self,
-        conversations: &[AgentConversationHistory],
-    ) {
-        self.initialize_historical_conversation_iter(
-            conversations.iter().map(|history| &history.0),
-        );
-    }
-
-    fn initialize_historical_conversation_iter<'a>(
-        &mut self,
-        conversations: impl Iterator<Item = &'a AgentConversation>,
-    ) {
         let conversations = conversations
+            .iter()
             .sorted_by_key(|c| c.conversation.last_modified_at)
             .rev();
 

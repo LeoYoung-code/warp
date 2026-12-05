@@ -272,31 +272,6 @@ impl RepoMetadataModel {
         })
     }
 
-    /// 在后台读取独立目录，保留同步 API 供远端服务端使用。
-    #[cfg(feature = "local_fs")]
-    pub fn index_lazy_loaded_path_in_background(
-        &self,
-        path: &StandardizedPath,
-        ctx: &mut ModelContext<Self>,
-    ) -> Result<crate::local_model::DirectoryLoadTask, RepoMetadataError> {
-        self.local.update(ctx, |local, ctx| {
-            local.index_lazy_loaded_path_in_background(path, ctx)
-        })
-    }
-
-    /// 在后台读取本地子目录，完成后通过现有模型事件刷新视图。
-    #[cfg(feature = "local_fs")]
-    pub fn load_directory_in_background(
-        &self,
-        repo_root: &StandardizedPath,
-        dir_path: &StandardizedPath,
-        ctx: &mut ModelContext<Self>,
-    ) -> Result<crate::local_model::DirectoryLoadTask, RepoMetadataError> {
-        self.local.update(ctx, |local, ctx| {
-            local.load_directory_in_background(repo_root, dir_path, ctx)
-        })
-    }
-
     /// Removes a lazily-loaded local standalone path from tracking.
     #[cfg(feature = "local_fs")]
     pub fn remove_lazy_loaded_path(&self, path: &StandardizedPath, ctx: &mut ModelContext<Self>) {

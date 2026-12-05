@@ -33,23 +33,8 @@ cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {
         use notify_debouncer_full::notify::{RecursiveMode, WatchFilter};
         use crate::repositories::{DetectedRepositories, DetectedRepositoriesEvent};
-        use crate::entry::DirectoryEntry;
         use watcher::{BulkFilesystemWatcher, BulkFilesystemWatcherEvent};
         use warpui::SingletonEntity as _;
-        use futures::{channel::oneshot, future::{BoxFuture, Shared}, FutureExt as _};
-
-        /// 多个视图共享一次目录读取及其完成结果。
-        pub type DirectoryLoadTask = Shared<BoxFuture<'static, Result<(), Arc<RepoMetadataError>>>>;
-
-        struct PendingDirectoryLoad {
-            token: Arc<()>,
-            task: DirectoryLoadTask,
-            completion: oneshot::Sender<Result<(), Arc<RepoMetadataError>>>,
-            root_identity: Arc<StandardizedPath>,
-            initial_root: bool,
-            dirty: bool,
-            waiting_for_updates: bool,
-        }
 
         /// Duration between filesystem watch events in seconds
         const FILESYSTEM_WATCHER_DEBOUNCE_SECS: u64 = 1;
@@ -143,10 +128,6 @@ pub struct LocalRepoMetadataModel {
     repositories: HashMap<StandardizedPath, IndexedRepoState>,
     /// Refcounts for lazily-loaded standalone paths tracked in the model.
     lazy_loaded_paths: HashMap<StandardizedPath, usize>,
-    #[cfg(feature = "local_fs")]
-    pending_directory_loads: HashMap<(StandardizedPath, StandardizedPath), PendingDirectoryLoad>,
-    #[cfg(feature = "local_fs")]
-    active_file_tree_updates: HashMap<StandardizedPath, usize>,
     /// File system watcher for monitoring changes.
     #[cfg(feature = "local_fs")]
     watcher: Option<ModelHandle<BulkFilesystemWatcher>>,
@@ -235,10 +216,6 @@ impl LocalRepoMetadataModel {
         let mut model = Self {
             repositories: HashMap::new(),
             lazy_loaded_paths: HashMap::new(),
-            #[cfg(feature = "local_fs")]
-            pending_directory_loads: HashMap::new(),
-            #[cfg(feature = "local_fs")]
-            active_file_tree_updates: HashMap::new(),
             #[cfg(feature = "local_fs")]
             watcher: None,
             emit_incremental_updates: false,
@@ -329,16 +306,6 @@ impl LocalRepoMetadataModel {
                 let repo_path_clone = repo_path.clone();
                 let gitignores_clone = state.gitignores.clone();
                 let lazy_load = self.lazy_loaded_paths.contains_key(&repo_path);
-                let root_identity = state.entry.root_directory().clone();
-                *self
-                    .active_file_tree_updates
-                    .entry(repo_path.clone())
-                    .or_default() += 1;
-                for ((root, _), pending) in &mut self.pending_directory_loads {
-                    if root == &repo_path {
-                        pending.dirty = true;
-                    }
-                }
                 ctx.spawn(
                     async move {
                         let mutations = Self::compute_file_tree_mutations(
@@ -346,16 +313,12 @@ impl LocalRepoMetadataModel {
                             &gitignores_clone,
                         )
                         .await;
-                        (mutations, repo_path_clone, lazy_load, root_identity)
+                        (mutations, repo_path_clone, lazy_load)
                     },
-                    |model, (mutations, repo_path, lazy_load, root_identity), ctx| {
+                    |model, (mutations, repo_path, lazy_load), ctx| {
                         if let Some(IndexedRepoState::Indexed(state)) =
                             model.repositories.get_mut(&repo_path)
                         {
-                            if !Arc::ptr_eq(state.entry.root_directory(), &root_identity) {
-                                model.finish_file_tree_update(&repo_path, ctx);
-                                return;
-                            }
                             let update = Self::apply_file_tree_mutations(
                                 &mut state.entry,
                                 mutations,
@@ -363,7 +326,7 @@ impl LocalRepoMetadataModel {
                                 model.emit_incremental_updates,
                             );
                             ctx.emit(RepositoryMetadataEvent::FileTreeEntryUpdated {
-                                path: repo_path.clone(),
+                                path: repo_path,
                             });
 
                             if let Some(update) = update {
@@ -372,34 +335,9 @@ impl LocalRepoMetadataModel {
                                 });
                             }
                         }
-                        model.finish_file_tree_update(&repo_path, ctx);
                     },
                 );
             }
-        }
-    }
-
-    #[cfg(feature = "local_fs")]
-    fn finish_file_tree_update(
-        &mut self,
-        repo_path: &StandardizedPath,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        if let Some(active) = self.active_file_tree_updates.get_mut(repo_path) {
-            *active -= 1;
-            if *active != 0 {
-                return;
-            }
-            self.active_file_tree_updates.remove(repo_path);
-        }
-        let waiting: Vec<_> = self
-            .pending_directory_loads
-            .iter()
-            .filter(|((root, _), pending)| root == repo_path && pending.waiting_for_updates)
-            .map(|(key, pending)| (key.clone(), pending.token.clone()))
-            .collect();
-        for (key, token) in waiting {
-            self.spawn_directory_load(key, token, ctx);
         }
     }
 
@@ -445,21 +383,6 @@ impl LocalRepoMetadataModel {
             ));
         }
 
-        self.insert_repository(repo_path, state, ctx)
-    }
-
-    // 调用方完成磁盘校验后，在主线程注册已构建的树。
-    fn insert_repository(
-        &mut self,
-        repo_path: StandardizedPath,
-        state: FileTreeState,
-        ctx: &mut ModelContext<Self>,
-    ) -> Result<(), RepoMetadataError> {
-        #[cfg(feature = "local_fs")]
-        let local_path = repo_path
-            .to_local_path()
-            .ok_or_else(|| RepoMetadataError::PathEncodingMismatch(repo_path.clone()))?;
-
         // Register this path with the watcher if we have one. Skip the home
         // directory and its ancestors to avoid recursively watching unrelated
         // user data; those paths can still be listed in the file tree.
@@ -502,10 +425,6 @@ impl LocalRepoMetadataModel {
         ctx: &mut ModelContext<Self>,
     ) -> Result<(), RepoMetadataError> {
         if self.repositories.remove(repo_path).is_some() {
-            self.lazy_loaded_paths.remove(repo_path);
-            #[cfg(feature = "local_fs")]
-            self.pending_directory_loads
-                .retain(|(root, _), _| root != repo_path);
             // Unregister from watcher, mirroring the guard in add_repository_internal:
             // home directory and ancestors are never registered, so skip them here too.
             #[cfg(feature = "local_fs")]
@@ -612,228 +531,6 @@ impl LocalRepoMetadataModel {
         self.add_repository_internal(path.clone(), state, ctx)?;
         self.lazy_loaded_paths.insert(path.clone(), 1);
         Ok(())
-    }
-
-    /// 先保留共享注册，再在后台读取独立目录，避免文件系统调用阻塞界面。
-    #[cfg(feature = "local_fs")]
-    pub fn index_lazy_loaded_path_in_background(
-        &mut self,
-        path: &StandardizedPath,
-        ctx: &mut ModelContext<Self>,
-    ) -> Result<DirectoryLoadTask, RepoMetadataError> {
-        if let Some(refcount) = self.lazy_loaded_paths.get_mut(path) {
-            *refcount += 1;
-            return self.load_directory_in_background(path, path, ctx);
-        }
-        if matches!(
-            self.repositories.get(path),
-            Some(IndexedRepoState::Indexed(_) | IndexedRepoState::Pending)
-        ) {
-            return Ok(futures::future::ready(Ok(())).boxed().shared());
-        }
-
-        path.to_local_path()
-            .ok_or_else(|| RepoMetadataError::PathEncodingMismatch(path.clone()))?;
-        let placeholder = Entry::Directory(DirectoryEntry {
-            path: path.clone(),
-            children: Vec::new(),
-            ignored: false,
-            loaded: false,
-        });
-        self.lazy_loaded_paths.insert(path.clone(), 1);
-        self.insert_repository(
-            path.clone(),
-            FileTreeState::new_lazy_loaded(placeholder),
-            ctx,
-        )?;
-        self.start_directory_load(path, path, true, ctx)
-    }
-
-    /// 合并同目录的并发读取，结果只写回仍然存在的同一棵树。
-    #[cfg(feature = "local_fs")]
-    pub fn load_directory_in_background(
-        &mut self,
-        repo_root: &StandardizedPath,
-        dir_path: &StandardizedPath,
-        ctx: &mut ModelContext<Self>,
-    ) -> Result<DirectoryLoadTask, RepoMetadataError> {
-        let key = (repo_root.clone(), dir_path.clone());
-        if let Some(pending) = self.pending_directory_loads.get(&key) {
-            return Ok(pending.task.clone());
-        }
-        let state = self
-            .get_repository(repo_root)
-            .ok_or_else(|| RepoMetadataError::RepoNotFound(repo_root.to_string()))?;
-        let entry = state
-            .entry
-            .get(dir_path)
-            .ok_or_else(|| RepoMetadataError::RepoNotFound(dir_path.to_string()))?;
-        if entry.loaded() {
-            return Ok(futures::future::ready(Ok(())).boxed().shared());
-        }
-        self.start_directory_load(repo_root, dir_path, false, ctx)
-    }
-
-    #[cfg(feature = "local_fs")]
-    fn start_directory_load(
-        &mut self,
-        repo_root: &StandardizedPath,
-        dir_path: &StandardizedPath,
-        initial_root: bool,
-        ctx: &mut ModelContext<Self>,
-    ) -> Result<DirectoryLoadTask, RepoMetadataError> {
-        let state = self
-            .get_repository(repo_root)
-            .ok_or_else(|| RepoMetadataError::RepoNotFound(repo_root.to_string()))?;
-        let root_identity = state.entry.root_directory().clone();
-        let (completion, receiver) = oneshot::channel();
-        let task = async move {
-            receiver.await.unwrap_or_else(|_| {
-                Err(Arc::new(RepoMetadataError::IoError(std::io::Error::new(
-                    std::io::ErrorKind::Interrupted,
-                    "目录加载所属的树已移除",
-                ))))
-            })
-        }
-        .boxed()
-        .shared();
-        let key = (repo_root.clone(), dir_path.clone());
-        let token = Arc::new(());
-        self.pending_directory_loads.insert(
-            key.clone(),
-            PendingDirectoryLoad {
-                token: token.clone(),
-                task: task.clone(),
-                completion,
-                root_identity,
-                initial_root,
-                dirty: false,
-                waiting_for_updates: false,
-            },
-        );
-        self.spawn_directory_load(key, token, ctx);
-        Ok(task)
-    }
-
-    #[cfg(feature = "local_fs")]
-    fn spawn_directory_load(
-        &mut self,
-        key: (StandardizedPath, StandardizedPath),
-        token: Arc<()>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let Some(state) = self.get_repository(&key.0) else {
-            return;
-        };
-        let mut gitignores = state.gitignores.clone();
-        let Some(pending) = self.pending_directory_loads.get_mut(&key) else {
-            return;
-        };
-        pending.dirty = false;
-        pending.waiting_for_updates = false;
-        let initial_root = pending.initial_root;
-        let path = key.1.clone();
-        ctx.spawn(
-            async move {
-                let local_path = path
-                    .to_local_path()
-                    .ok_or_else(|| RepoMetadataError::PathEncodingMismatch(path.clone()))?;
-                if !local_path.exists() {
-                    return Err(RepoMetadataError::RepoNotFound(path.to_string()));
-                }
-                if !local_path.is_dir() {
-                    return Err(RepoMetadataError::InvalidPath(
-                        "加载路径必须是目录".to_string(),
-                    ));
-                }
-                if initial_root {
-                    let mut file_limit = MAX_FILES_PER_REPO;
-                    Entry::build_tree(
-                        local_path,
-                        &mut Vec::new(),
-                        &mut gitignores,
-                        Some(&mut file_limit),
-                        1,
-                        0,
-                        &IgnoredPathStrategy::Include,
-                    )
-                    .map_err(RepoMetadataError::BuildTree)
-                } else {
-                    let mut entry = Entry::Directory(DirectoryEntry {
-                        path,
-                        children: Vec::new(),
-                        ignored: false,
-                        loaded: false,
-                    });
-                    entry
-                        .load(&mut gitignores)
-                        .map_err(RepoMetadataError::BuildTree)?;
-                    Ok(entry)
-                }
-            },
-            move |model, result, ctx| model.finish_directory_load(key, token, result, ctx),
-        );
-    }
-
-    #[cfg(feature = "local_fs")]
-    fn finish_directory_load(
-        &mut self,
-        key: (StandardizedPath, StandardizedPath),
-        token: Arc<()>,
-        result: Result<Entry, RepoMetadataError>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let Some(pending) = self.pending_directory_loads.get_mut(&key) else {
-            return;
-        };
-        if !Arc::ptr_eq(&pending.token, &token) {
-            return;
-        }
-        // 等已开始的 watcher 更新提交后重读，避免旧快照覆盖更新。
-        if self
-            .active_file_tree_updates
-            .get(&key.0)
-            .copied()
-            .unwrap_or(0)
-            != 0
-        {
-            pending.waiting_for_updates = true;
-            return;
-        }
-        if pending.dirty {
-            self.spawn_directory_load(key, token, ctx);
-            return;
-        }
-        let pending = self.pending_directory_loads.remove(&key).unwrap();
-        let Some(IndexedRepoState::Indexed(state)) = self.repositories.get_mut(&key.0) else {
-            return;
-        };
-        if !Arc::ptr_eq(state.entry.root_directory(), &pending.root_identity)
-            || !state.entry.contains(&key.1)
-        {
-            return;
-        }
-        let result = result
-            .map(|entry| {
-                state
-                    .entry
-                    .insert_entry_at_path(Arc::new(key.1.clone()), entry);
-                if pending.initial_root {
-                    ctx.emit(RepositoryMetadataEvent::RepositoryUpdated {
-                        path: key.0.clone(),
-                    });
-                } else {
-                    ctx.emit(RepositoryMetadataEvent::FileTreeEntryUpdated {
-                        path: key.0.clone(),
-                    });
-                }
-            })
-            .map_err(Arc::new);
-        if result.is_err() && pending.initial_root {
-            self.lazy_loaded_paths.remove(&key.0);
-            let _ = self.remove_repository(&key.0, ctx);
-        }
-        let _ = pending.completion.send(result);
     }
 
     /// Removes a lazily-loaded standalone path from tracking and unregisters the file watcher.
@@ -1177,9 +874,6 @@ impl LocalRepoMetadataModel {
                 // Was a lazy-loaded path – allow upgrading to a real repo.
                 log::info!("Upgrading lazy-loaded path to git repo: {repo_path_str}");
                 self.lazy_loaded_paths.remove(&std_path);
-                #[cfg(feature = "local_fs")]
-                self.pending_directory_loads
-                    .retain(|(root, _), _| root != &std_path);
             }
             Some(IndexedRepoState::Pending) => {
                 log::debug!("Repository already being indexed: {repo_path_str}");
