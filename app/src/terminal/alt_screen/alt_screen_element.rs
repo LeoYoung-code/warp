@@ -4,11 +4,12 @@ use crate::settings::EnforceMinimumContrast;
 use crate::terminal::blockgrid_renderer::GridRenderParams;
 use crate::terminal::find::TerminalFindModel;
 use crate::terminal::grid_renderer::CellGlyphCache;
+use crate::terminal::links::should_directly_open_link;
 use crate::terminal::meta_shortcuts::handle_keystroke_despite_composing;
 use crate::terminal::model::escape_sequences::{
     maybe_kitty_keyboard_escape_sequence, KeystrokeWithDetails, ToEscapeSequence,
 };
-use crate::terminal::model::grid::grid_handler::{Link, TermMode};
+use crate::terminal::model::grid::grid_handler::{ContainsPoint as _, Link, TermMode};
 use crate::terminal::model::grid::{Dimensions, RespectDisplayedOutput};
 use crate::terminal::model::index::Point;
 use crate::terminal::model::mouse::{MouseAction, MouseButton, MouseState};
@@ -282,7 +283,7 @@ impl AltScreenElement {
                 selection_type,
                 position: local_position,
             }));
-        } else {
+        } else if !self.opens_link_directly(&mouse_state, point) {
             ctx.dispatch_typed_action(TerminalAction::MaybeClearAltSelect);
             ctx.dispatch_typed_action(TerminalAction::AltMouseAction(mouse_state.set_point(point)));
         }
@@ -315,6 +316,7 @@ impl AltScreenElement {
     fn mouse_moved(
         &self,
         local_position: Vector2F,
+        cmd: bool,
         is_synthetic: bool,
         app: &AppContext,
         ctx: &mut EventContext,
@@ -324,12 +326,7 @@ impl AltScreenElement {
         }
 
         let point = self.coord_to_point(local_position);
-
-        // If SGR_MOUSE is set -- we consider user to be in an editor like vim or nano.
-        let from_editor = match self.model.lock().is_term_mode_set(TermMode::SGR_MOUSE) {
-            true => TerminalEditor::Yes,
-            false => TerminalEditor::No,
-        };
+        let from_editor = self.hover_editor_state(cmd);
 
         let grid_point = WithinModel::AltScreen(Point {
             col: point.col,
@@ -363,6 +360,42 @@ impl AltScreenElement {
         }
 
         // Allow the event to continue propagating.
+        false
+    }
+
+    /// 启用鼠标上报的应用保留普通悬停，按住链接修饰键时才扫描文件路径。
+    /// 当前悬停事件只有 Cmd 状态，因此 Linux/Windows 的 Ctrl 行为保持不变。
+    fn hover_editor_state(&self, cmd: bool) -> TerminalEditor {
+        let link_modifier_held = should_directly_open_link(&ModifiersState {
+            cmd,
+            ..Default::default()
+        });
+        match self.model.lock().is_term_mode_set(TermMode::SGR_MOUSE) && !link_modifier_held {
+            true => TerminalEditor::Yes,
+            false => TerminalEditor::No,
+        }
+    }
+
+    /// 按下或释放 Cmd 时重新检测鼠标下的路径，无需先移动鼠标。
+    fn link_modifier_changed(
+        &self,
+        local_position: Vector2F,
+        cmd: bool,
+        ctx: &mut EventContext,
+    ) -> bool {
+        if self.active_session_state != ActiveSessionState::Active
+            || !self.model.lock().is_term_mode_set(TermMode::SGR_MOUSE)
+        {
+            return false;
+        }
+
+        let point = self.coord_to_point(local_position);
+        ctx.dispatch_typed_action(TerminalAction::MaybeLinkHover {
+            position: Some(WithinModel::AltScreen(point)),
+            from_editor: self.hover_editor_state(cmd),
+        });
+
+        // 不消费修饰键事件，让其继续传播。
         false
     }
 
@@ -400,7 +433,9 @@ impl AltScreenElement {
             ctx.dispatch_typed_action(TerminalAction::AltSelect(SelectAction::End));
         }
 
-        if !should_intercept_mouse(&self.model.lock(), mouse_state.modifiers().shift, app) {
+        if !should_intercept_mouse(&self.model.lock(), mouse_state.modifiers().shift, app)
+            && !self.opens_link_directly(&mouse_state, point)
+        {
             ctx.dispatch_typed_action(TerminalAction::AltMouseAction(mouse_state.set_point(point)));
         }
 
@@ -514,6 +549,15 @@ impl AltScreenElement {
             .max(0.)
             .min(total_height as f32 - 1.) as usize;
         Point::new(row, column)
+    }
+
+    /// 应用直接打开链接时不再向 PTY 转发点击，避免 TUI 重复处理。
+    fn opens_link_directly(&self, mouse_state: &MouseState, point: Point) -> bool {
+        should_directly_open_link(mouse_state.modifiers())
+            && self
+                .highlighted_url
+                .as_ref()
+                .is_some_and(|link| link.contains(point))
     }
 
     /// Renders our own selection.
@@ -941,14 +985,22 @@ impl Element for AltScreenElement {
             ),
             Event::MouseMoved {
                 position,
+                cmd,
                 is_synthetic,
                 ..
             } => {
                 if in_bounds {
-                    self.mouse_moved(to_local(*position), *is_synthetic, app, ctx)
+                    self.mouse_moved(to_local(*position), *cmd, *is_synthetic, app, ctx)
                 } else {
                     self.mouse_out(ctx)
                 }
+            }
+            Event::ModifierStateChanged {
+                mouse_position,
+                modifiers,
+                key_code: Some(KeyCode::SuperLeft | KeyCode::SuperRight),
+            } if in_bounds => {
+                self.link_modifier_changed(to_local(*mouse_position), modifiers.cmd, ctx)
             }
             Event::MiddleMouseDown { position, .. } if in_bounds => {
                 self.middle_mouse_down(to_local(*position), ctx)
@@ -1036,3 +1088,7 @@ impl ScrollableElement for AltScreenElement {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "alt_screen_element_tests.rs"]
+mod tests;

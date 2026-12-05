@@ -482,19 +482,20 @@ pub mod regexes {
 
     /// Identifies an OpenAI API Key.
     /// Source: <https://platform.openai.com/account/api-keys>
-    pub const OPENAI_API_KEY: &str = r"\bsk-[a-zA-Z0-9]{48}\b";
+    pub const OPENAI_API_KEY: &str =
+        r"\bsk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{20,}|[a-zA-Z0-9]{48}\b)";
 
     /// Identifies an Anthropic API Key. Supports current and possible future formats,
     /// such as sk-ant-api03-... with variable-length body including alphanumerics and hyphens.
     /// Based on current observed format lengths (~96 chars), but allows 80–120 as buffer.
-    pub const ANTHROPIC_API_KEY: &str = r"\bsk-ant-api\d{0,2}-[a-zA-Z0-9\-]{80,120}\b";
+    pub const ANTHROPIC_API_KEY: &str = r"\bsk-ant-(?:api|admin)\d{0,2}-[A-Za-z0-9_\-]{80,}";
 
     /// Identifies a general `sk-` style API key (e.g., OpenAI, Anthropic).
     /// Accepts a wide range of formats with alphanumeric and hyphen characters,
     /// with a length buffer between 10–100 characters.
     ///
     /// Used in case providers update their API key format.
-    pub const GENERIC_SK_API_KEY: &str = r"\bsk-[a-zA-Z0-9\-]{10,100}\b";
+    pub const GENERIC_SK_API_KEY: &str = r"\bsk-[A-Za-z0-9_\-]{10,}";
 
     /// Identifies a Fireworks API Key. Format: fw_ followed by 24 alphanumeric characters.
     pub const FIREWORKS_API_KEY: &str = r"\bfw_[a-zA-Z0-9]{24}\b";

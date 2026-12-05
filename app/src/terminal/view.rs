@@ -452,7 +452,9 @@ use crate::terminal::model::block::{AgentInteractionMetadata, BlockMetadata};
 use crate::terminal::model::block::{Block, BlockId};
 use crate::terminal::model::blocks::{BlockFilter, BlockList};
 use crate::terminal::model::blocks::{BlockHeight, BlockHeightItem, BlockHeightSummary, Gap};
-use crate::terminal::model::escape_sequences::{self, EscCodes, ToEscapeSequence, C1};
+use crate::terminal::model::escape_sequences::{
+    self, EscCodes, KeystrokeWithDetails, ToEscapeSequence, C1,
+};
 use crate::terminal::model::grid::grid_handler::{FragmentBoundary, TermMode};
 use crate::terminal::model::index::{Point, Side};
 use crate::terminal::model::mouse::MouseState;
@@ -1348,7 +1350,7 @@ struct FindLinkArg {
     from_editor: TerminalEditor,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TerminalEditor {
     Yes,
     No,
@@ -2421,6 +2423,7 @@ pub struct TerminalView {
     open_rich_content_link_tool_tip: Option<RichContentLinkTooltipInfo>,
 
     last_hover_fragment_boundary: Option<WithinModel<FragmentBoundary>>,
+    last_hover_from_editor: TerminalEditor,
 
     bootstrap_start: Option<Instant>,
     is_login_shell_bootstrapped: bool,
@@ -3920,6 +3923,7 @@ impl TerminalView {
             find_link_tx,
             highlighted_link: HighlightedLinkOption::default(),
             last_hover_fragment_boundary: None,
+            last_hover_from_editor: TerminalEditor::No,
             bootstrap_start: None,
             is_login_shell_bootstrapped: false,
             awaiting_pending_command_completion: false,
@@ -23956,9 +23960,23 @@ impl TypedActionView for TerminalView {
             MaybeHoverSecret { secret_handle } => self.maybe_hover_secret(*secret_handle, ctx),
             MaybeDismissToolTip { from_keybinding } => {
                 if !self.dismiss_tooltips(ctx) && *from_keybinding {
-                    // If we are not dismissing the link tooltip, pass the esc escape sequence
-                    // down to the terminal.
-                    self.keydown_on_terminal("\u{1b}", ctx)
+                    // 快捷键先于终端编码器消费 Escape，转发时补上当前屏幕协商的协议编码。
+                    let keystroke = Keystroke {
+                        key: "escape".to_owned(),
+                        ..Default::default()
+                    };
+                    let sequence = KeystrokeWithDetails {
+                        keystroke: &keystroke,
+                        key_without_modifiers: None,
+                        chars: None,
+                    }
+                    .to_escape_sequence(self.model.lock().deref());
+                    if let Some(sequence) = sequence.filter(|_| self.is_long_running()) {
+                        self.highlighted_link.invalidate();
+                        self.write_user_bytes_to_pty(sequence, ctx);
+                    } else {
+                        self.keydown_on_terminal("\u{1b}", ctx);
+                    }
                 }
             }
             MaybeClearAltSelect => {

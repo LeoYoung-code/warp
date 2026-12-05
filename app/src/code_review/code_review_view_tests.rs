@@ -2,6 +2,7 @@ use super::*;
 use crate::ai::request_usage_model::AIRequestUsageModel;
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::ObjectStoreModel;
+use crate::code::diff_layout::DiffLayout;
 use crate::code::editor::view::{CodeEditorRenderOptions, CodeEditorView};
 use crate::code::local_code_editor::LocalCodeEditorView;
 use crate::code_review::comments::{
@@ -10,7 +11,7 @@ use crate::code_review::comments::{
     PendingImportedReviewCommentTarget,
 };
 use crate::code_review::diff_size_limits::DiffSize;
-use crate::code_review::diff_state::{DiffStateModel, FileDiff, GitFileStatus};
+use crate::code_review::diff_state::{DiffLine, DiffStateModel, FileDiff, GitFileStatus};
 use crate::code_review::editor_state::CodeReviewEditorState;
 use crate::code_review::GlobalCodeReviewModel;
 use crate::pane_group::WorkingDirectoriesModel;
@@ -28,6 +29,7 @@ use repo_metadata::repositories::DetectedRepositories;
 use std::path::PathBuf;
 use std::sync::Arc;
 use warp_core::features::FeatureFlag;
+use warp_core::settings::Setting as _;
 use warp_core::ui::appearance::Appearance;
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::render::element::VerticalExpansionBehavior;
@@ -953,6 +955,308 @@ fn test_active_comments_not_marked_outdated() {
             assert_eq!(
                 fallbacks, 0,
                 "Should have no fallbacks when content matches"
+            );
+        });
+    });
+}
+
+fn header_menu_labels(view: &ViewHandle<CodeReviewView>, app: &mut App) -> Vec<String> {
+    view.update(app, |view, ctx| {
+        view.header_menu_items(ctx)
+            .iter()
+            .map(|item| match item {
+                MenuItem::Separator => "---".to_string(),
+                item => item
+                    .fields()
+                    .map(|fields| fields.label().to_string())
+                    .unwrap_or_default(),
+            })
+            .collect()
+    })
+}
+
+#[test]
+fn test_diff_layout_menu_item_hidden_when_flag_disabled() {
+    let _split = FeatureFlag::SideBySideDiffLayout.override_enabled(false);
+    App::test((), |mut app| async move {
+        let ctx = TestContext::new(&mut app, PathBuf::from("test.txt"), "line 1");
+        let labels = header_menu_labels(&ctx.code_review_view, &mut app);
+        assert!(labels.iter().all(
+            |label| label != &crate::t!("code-review-switch-to-split-diff")
+                && label != &crate::t!("code-review-switch-to-unified-diff")
+        ));
+    });
+}
+
+#[test]
+fn test_diff_layout_menu_item_is_the_only_item_in_bare_legacy_header() {
+    let _split = FeatureFlag::SideBySideDiffLayout.override_enabled(true);
+    let _git_ops = FeatureFlag::GitOperationsInCodeReview.override_enabled(false);
+    let _comments = FeatureFlag::FileAndDiffSetComments.override_enabled(false);
+    App::test((), |mut app| async move {
+        let ctx = TestContext::new(&mut app, PathBuf::from("test.txt"), "line 1");
+        // 即使视图尚未加载变更，也应显示该菜单项。
+        assert_eq!(
+            header_menu_labels(&ctx.code_review_view, &mut app),
+            vec![crate::t!("code-review-switch-to-split-diff")]
+        );
+    });
+}
+
+#[test]
+fn test_diff_layout_menu_item_follows_a_divider_in_new_header() {
+    let _split = FeatureFlag::SideBySideDiffLayout.override_enabled(true);
+    let _git_ops = FeatureFlag::GitOperationsInCodeReview.override_enabled(false);
+    let _comments = FeatureFlag::FileAndDiffSetComments.override_enabled(true);
+    App::test((), |mut app| async move {
+        let ctx = TestContext::new(&mut app, PathBuf::from("test.txt"), "line 1");
+        let labels = header_menu_labels(&ctx.code_review_view, &mut app);
+        let len = labels.len();
+        assert!(
+            len >= 3,
+            "expected other items, a divider and the switch: {labels:?}"
+        );
+        assert_eq!(labels[len - 2], "---");
+        assert_eq!(
+            labels[len - 1],
+            crate::t!("code-review-switch-to-split-diff")
+        );
+    });
+}
+
+#[test]
+fn test_toggle_diff_layout_writes_setting_relabels_and_requests_maximize_once() {
+    let _split = FeatureFlag::SideBySideDiffLayout.override_enabled(true);
+    App::test((), |mut app| async move {
+        let ctx = TestContext::new(&mut app, PathBuf::from("test.txt"), "line 1");
+
+        let maximize_requests: std::rc::Rc<std::cell::Cell<usize>> = Default::default();
+        let requests = maximize_requests.clone();
+        app.update(|app_ctx| {
+            app_ctx.subscribe_to_view(&ctx.code_review_view, move |_, event, _| {
+                if matches!(event, CodeReviewViewEvent::EnsureMaximized) {
+                    requests.set(requests.get() + 1);
+                }
+            });
+        });
+
+        ctx.code_review_view.update(&mut app, |view, view_ctx| {
+            view.handle_action(&CodeReviewAction::ToggleDiffLayout, view_ctx);
+        });
+        app.read(|app_ctx| {
+            assert_eq!(
+                *CodeSettings::as_ref(app_ctx).diff_layout.value(),
+                DiffLayout::SideBySide
+            );
+        });
+        assert_eq!(maximize_requests.get(), 1);
+        assert_eq!(
+            header_menu_labels(&ctx.code_review_view, &mut app).last(),
+            Some(&crate::t!("code-review-switch-to-unified-diff"))
+        );
+
+        // 切回统一布局时既不请求最大化，也不请求最小化。
+        ctx.code_review_view.update(&mut app, |view, view_ctx| {
+            view.handle_action(&CodeReviewAction::ToggleDiffLayout, view_ctx);
+        });
+        app.read(|app_ctx| {
+            assert_eq!(
+                *CodeSettings::as_ref(app_ctx).diff_layout.value(),
+                DiffLayout::Inline
+            );
+        });
+        assert_eq!(maximize_requests.get(), 1);
+    });
+}
+
+#[test]
+fn test_split_stored_elsewhere_does_not_request_maximize() {
+    let _split = FeatureFlag::SideBySideDiffLayout.override_enabled(true);
+    App::test((), |mut app| async move {
+        let ctx = TestContext::new(&mut app, PathBuf::from("test.txt"), "line 1");
+        let maximize_requests: std::rc::Rc<std::cell::Cell<usize>> = Default::default();
+        let requests = maximize_requests.clone();
+        app.update(|app_ctx| {
+            app_ctx.subscribe_to_view(&ctx.code_review_view, move |_, event, _| {
+                if matches!(event, CodeReviewViewEvent::EnsureMaximized) {
+                    requests.set(requests.get() + 1);
+                }
+            });
+        });
+        // 通过保存或同步修改设置时，仅重新布局两个面板，不请求最大化。
+        app.update(|app_ctx| {
+            CodeSettings::handle(app_ctx).update(app_ctx, |settings, ctx| {
+                settings
+                    .diff_layout
+                    .set_value(DiffLayout::SideBySide, ctx)
+                    .expect("set diff layout");
+            });
+        });
+        assert_eq!(maximize_requests.get(), 0);
+    });
+}
+
+#[test]
+fn test_reuse_file_state_preserves_editor_on_identical_diff() {
+    App::test((), |mut app| async move {
+        let ctx = TestContext::new(
+            &mut app,
+            PathBuf::from("test.txt"),
+            "line 1\nline 2\nline 3",
+        );
+
+        ctx.code_review_view.update(&mut app, |view, view_ctx| {
+            let mut state = ctx.state.file_states.into_values().next().unwrap();
+            state.is_expanded = false;
+            let original_editor_id = state.editor_state.as_ref().unwrap().editor().id();
+            let file = FileDiffAndContent {
+                file_diff: state.file_diff.clone(),
+                content_at_head: Some("line 1\nline 2\nline 3".to_string()),
+            };
+
+            let reused = view
+                .reuse_file_state_if_compatible(state, &file, view_ctx)
+                .expect("identical diff should reuse the file state");
+            assert_eq!(
+                reused.editor_state.as_ref().unwrap().editor().id(),
+                original_editor_id
+            );
+            assert!(!reused.is_expanded);
+            assert!(
+                reused
+                    .editor_state
+                    .as_ref()
+                    .is_some_and(|editor_state| editor_state.is_loaded()),
+                "Reused editor should keep its loaded state"
+            );
+        });
+    });
+}
+
+#[test]
+fn test_reuse_file_state_rebuilds_on_incompatible_diff() {
+    App::test((), |mut app| async move {
+        let ctx = TestContext::new(
+            &mut app,
+            PathBuf::from("test.txt"),
+            "line 1\nline 2\nline 3",
+        );
+
+        let file_diff = ctx
+            .state
+            .file_states
+            .values()
+            .next()
+            .unwrap()
+            .file_diff
+            .clone();
+
+        // 每个场景都使用新的文件状态，避免复用已经被消费的状态。
+        let cases: Vec<(FileState, FileDiffAndContent)> = [
+            // 文件变成二进制后没有可复用的文本编辑器。
+            (
+                FileDiff {
+                    is_binary: true,
+                    ..file_diff.clone()
+                },
+                Some("content".to_string()),
+            ),
+            // 删除状态发生切换时必须重建。
+            (
+                FileDiff {
+                    status: GitFileStatus::Deleted,
+                    ..file_diff.clone()
+                },
+                Some("content".to_string()),
+            ),
+            // 没有基线内容时不能复用编辑器。
+            (file_diff.clone(), None),
+        ]
+        .into_iter()
+        .map(|(diff, content_at_head)| {
+            let editor = create_editor_with_content(&mut app, "content");
+            let state = create_loaded_state_with_editors(
+                &mut app,
+                ctx.window_id,
+                vec![(PathBuf::from("test.txt"), editor)],
+            )
+            .file_states
+            .into_values()
+            .next()
+            .unwrap();
+            (
+                state,
+                FileDiffAndContent {
+                    file_diff: diff,
+                    content_at_head,
+                },
+            )
+        })
+        .collect();
+
+        ctx.code_review_view.update(&mut app, |view, view_ctx| {
+            for (state, file) in cases {
+                assert!(
+                    view.reuse_file_state_if_compatible(state, &file, view_ctx)
+                        .is_none(),
+                    "incompatible diff should not reuse the file state"
+                );
+            }
+        });
+    });
+}
+
+#[test]
+fn test_reuse_file_state_keeps_unsaved_text_on_changed_diff() {
+    App::test((), |mut app| async move {
+        let ctx = TestContext::new(&mut app, PathBuf::from("test.txt"), "saved text");
+        let state = ctx.state.file_states.into_values().next().unwrap();
+        let editor = state.editor_state.as_ref().unwrap().editor().clone();
+        editor.update(&mut app, |local, view_ctx| {
+            local.reset_with_state(InitialBufferState::plain_text("saved text"), view_ctx);
+            local.editor().update(view_ctx, |editor, ctx| {
+                editor.reset(InitialBufferState::plain_text("unsaved local text"), ctx);
+            });
+        });
+        let mut file_diff = state.file_diff.clone();
+        file_diff.hunks = Arc::new(vec![DiffHunk {
+            old_start_line: 0,
+            old_line_count: 0,
+            new_start_line: 1,
+            new_line_count: 1,
+            lines: vec![DiffLine {
+                line_type: DiffLineType::Add,
+                old_line_number: None,
+                new_line_number: Some(1),
+                text: "new incoming line".to_string(),
+                no_trailing_newline: false,
+            }],
+            unified_diff_start: 0,
+            unified_diff_end: 2,
+        }]);
+        assert_eq!(file_diff.additions(), state.file_diff.additions() + 1);
+        let file = FileDiffAndContent {
+            file_diff,
+            content_at_head: Some("new remote base".into()),
+        };
+        ctx.code_review_view.update(&mut app, |view, view_ctx| {
+            assert!(editor.as_ref(view_ctx).has_unsaved_changes(view_ctx));
+            let reused = view
+                .reuse_file_state_if_compatible(state, &file, view_ctx)
+                .unwrap();
+            assert_eq!(
+                reused.editor_state.as_ref().unwrap().editor().id(),
+                editor.id()
+            );
+            assert_ne!(reused.file_diff, file.file_diff);
+            assert_eq!(
+                editor
+                    .as_ref(view_ctx)
+                    .editor()
+                    .as_ref(view_ctx)
+                    .text(view_ctx)
+                    .as_str(),
+                "unsaved local text"
             );
         });
     });

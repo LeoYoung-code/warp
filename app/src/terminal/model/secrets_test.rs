@@ -154,3 +154,44 @@ fn test_jwt() {
     assert_regex_match_not_found(regexes::JWT, missing_periods);
     assert_regex_match_not_found(regexes::JWT, not_a_jwt);
 }
+
+/// 动态生成测试字符串，避免存放看起来可用的密钥。
+fn fake_key_body(len: usize) -> String {
+    "aB3_dE5-fG7h".chars().cycle().take(len).collect()
+}
+
+fn assert_regex_matches_entire(given_regex: &str, key: &str) {
+    let test_regex = Regex::new(given_regex).expect("Test regex did not compile");
+    let text = format!("export KEY={key} # comment");
+    let found = test_regex.find(&text).map(|m| m.as_str());
+    assert_eq!(
+        found,
+        Some(key),
+        "pattern {given_regex} should cover the entire key"
+    );
+}
+
+#[test]
+fn test_openai_modern_keys() {
+    for prefix in ["proj", "svcacct", "admin"] {
+        let key = format!("sk-{prefix}-{}", fake_key_body(156));
+        assert_regex_matches_entire(regexes::OPENAI_API_KEY, &key);
+        assert_regex_matches_entire(regexes::GENERIC_SK_API_KEY, &key);
+    }
+}
+
+#[test]
+fn test_anthropic_keys_with_underscores() {
+    for prefix in ["api03", "admin01"] {
+        let key = format!("sk-ant-{prefix}-{}AA", fake_key_body(93));
+        assert_regex_matches_entire(regexes::ANTHROPIC_API_KEY, &key);
+        assert_regex_matches_entire(regexes::GENERIC_SK_API_KEY, &key);
+    }
+}
+
+#[test]
+fn test_generic_sk_negatives() {
+    assert_regex_match_not_found(regexes::GENERIC_SK_API_KEY, "pip install sk-learn");
+    assert_regex_match_not_found(regexes::GENERIC_SK_API_KEY, "task-foo_bar_baz_qux");
+    assert_regex_match_not_found(regexes::GENERIC_SK_API_KEY, "sk-abc");
+}

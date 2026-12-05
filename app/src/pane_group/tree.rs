@@ -133,6 +133,25 @@ impl From<app_state::PaneFlex> for PaneFlex {
     }
 }
 
+/// 拖拽开始时，沿分隔方向记录两侧面板的实际尺寸。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::pane_group) struct DividerDragAnchor {
+    /// 分隔条前侧面板的尺寸。
+    leading_size: f32,
+    /// 两侧面板的总尺寸。
+    total_size: f32,
+}
+
+impl DividerDragAnchor {
+    /// 用相对起点的位移计算前侧比例；限制最小尺寸，但不强行放大原本更小的面板。
+    fn leading_flex(&self, offset: f32, minimum_pane_size: f32, total_flex: f32) -> f32 {
+        let smallest = minimum_pane_size.min(self.leading_size);
+        let largest = (self.total_size - minimum_pane_size).max(self.leading_size);
+        let leading_size = (self.leading_size + offset).clamp(smallest, largest);
+        leading_size / self.total_size * total_flex
+    }
+}
+
 pub struct PaneBranch {
     axis: SplitDirection,
     pub nodes: Vec<(PaneFlex, PaneNode)>,
@@ -499,6 +518,27 @@ impl PaneData {
         }
     }
 
+    /// 记录拖拽开始时分隔条两侧的实际布局尺寸。
+    pub(in crate::pane_group) fn divider_drag_anchor(
+        &self,
+        border_id: EntityId,
+        ctx: &mut ViewContext<PaneGroup>,
+    ) -> Option<DividerDragAnchor> {
+        self.root.divider_drag_anchor(border_id, ctx)
+    }
+
+    /// 以拖拽起点为基准设置分隔条，避免多次事件覆盖同一帧的布局。
+    pub(in crate::pane_group) fn drag_divider(
+        &mut self,
+        border_id: EntityId,
+        anchor: DividerDragAnchor,
+        offset: f32,
+        minimum_pane_size: f32,
+    ) {
+        self.root
+            .drag_divider(border_id, anchor, offset, minimum_pane_size);
+    }
+
     pub fn adjust_pane_size(
         &mut self,
         border_id: EntityId,
@@ -733,6 +773,32 @@ impl PaneNode {
         match self {
             PaneNode::Leaf(_) => false,
             PaneNode::Branch(branch) => branch.adjust_pane_size(border_id, delta, ctx),
+        }
+    }
+
+    fn divider_drag_anchor(
+        &self,
+        border_id: EntityId,
+        ctx: &mut ViewContext<PaneGroup>,
+    ) -> Option<DividerDragAnchor> {
+        match self {
+            PaneNode::Leaf(_) => None,
+            PaneNode::Branch(branch) => branch.divider_drag_anchor(border_id, ctx),
+        }
+    }
+
+    fn drag_divider(
+        &mut self,
+        border_id: EntityId,
+        anchor: DividerDragAnchor,
+        offset: f32,
+        minimum_pane_size: f32,
+    ) -> bool {
+        match self {
+            PaneNode::Leaf(_) => false,
+            PaneNode::Branch(branch) => {
+                branch.drag_divider(border_id, anchor, offset, minimum_pane_size)
+            }
         }
     }
 
@@ -1103,6 +1169,59 @@ impl PaneBranch {
         stack.finish()
     }
 
+    fn divider_index(&self, border_id: EntityId) -> Option<usize> {
+        self.dividers
+            .iter()
+            .position(|divider| divider.id == border_id)
+    }
+
+    fn divider_drag_anchor(
+        &self,
+        border_id: EntityId,
+        ctx: &mut ViewContext<PaneGroup>,
+    ) -> Option<DividerDragAnchor> {
+        let Some(idx) = self.divider_index(border_id) else {
+            return self
+                .nodes
+                .iter()
+                .find_map(|(_, node)| node.divider_drag_anchor(border_id, ctx));
+        };
+
+        let leading_size = self.nodes[idx].1.pane_size(ctx);
+        let trailing_size = self.nodes[idx + 1].1.pane_size(ctx);
+        let (leading_size, trailing_size) = match self.axis {
+            SplitDirection::Horizontal => (leading_size.x(), trailing_size.x()),
+            SplitDirection::Vertical => (leading_size.y(), trailing_size.y()),
+        };
+
+        // 两侧都完成布局后才记录锚点，避免把未布局的一侧挤压到零。
+        (leading_size > 0. && trailing_size > 0.).then_some(DividerDragAnchor {
+            leading_size,
+            total_size: leading_size + trailing_size,
+        })
+    }
+
+    fn drag_divider(
+        &mut self,
+        border_id: EntityId,
+        anchor: DividerDragAnchor,
+        offset: f32,
+        minimum_pane_size: f32,
+    ) -> bool {
+        let Some(idx) = self.divider_index(border_id) else {
+            return self
+                .nodes
+                .iter_mut()
+                .any(|(_, node)| node.drag_divider(border_id, anchor, offset, minimum_pane_size));
+        };
+
+        let total_flex = self.nodes[idx].0 .0 + self.nodes[idx + 1].0 .0;
+        let leading_flex = anchor.leading_flex(offset, minimum_pane_size, total_flex);
+        self.nodes[idx].0 = PaneFlex(leading_flex);
+        self.nodes[idx + 1].0 = PaneFlex(total_flex - leading_flex);
+        true
+    }
+
     pub fn adjust_pane_size(
         &mut self,
         border_id: EntityId,
@@ -1199,6 +1318,11 @@ impl PaneBranch {
 
     pub fn axis(&self) -> SplitDirection {
         self.axis
+    }
+
+    #[cfg(test)]
+    pub(in crate::pane_group) fn divider_ids(&self) -> Vec<EntityId> {
+        self.dividers.iter().map(|divider| divider.id).collect()
     }
 
     // Find the sibling of the given pane in the given direction.
@@ -1379,7 +1503,8 @@ fn create_divider(
             ctx.dispatch_typed_action(PaneGroupAction::StartResizing(DraggedBorder {
                 border_id,
                 direction,
-                previous_mouse_location: position,
+                start_mouse_location: position,
+                anchor: None,
             }));
             DispatchEventResult::StopPropagation
         })
@@ -1427,7 +1552,8 @@ fn create_minimalist_divider(
                 ctx.dispatch_typed_action(PaneGroupAction::StartResizing(DraggedBorder {
                     border_id,
                     direction,
-                    previous_mouse_location: position,
+                    start_mouse_location: position,
+                    anchor: None,
                 }));
                 DispatchEventResult::StopPropagation
             })

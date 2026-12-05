@@ -1,3 +1,6 @@
+use crate::code::diff_layout::switch_diff_layout;
+pub use crate::code::diff_layout::DiffLayout;
+use crate::code_review::telemetry_event::DiffLayoutChangeSource;
 use std::path::{Path, PathBuf};
 
 use warpui::{
@@ -217,6 +220,61 @@ pub fn assert_code_review_scroll_region(expected_region: ScrollRegion) -> Assert
                 ));
             }
             AssertionOutcome::Success
+        })
+    })
+}
+
+/// 通过 `switch_diff_layout` 切换差异布局，与命令面板的切换行为一致。
+pub fn switch_code_review_diff_layout(layout: DiffLayout) -> TestStep {
+    TestStep::new(&format!("Switch the code review diff layout to {layout:?}")).with_action(
+        move |app, _, _| {
+            app.update(|ctx| {
+                switch_diff_layout(layout, DiffLayoutChangeSource::CommandPalette, ctx);
+            });
+        },
+    )
+}
+
+/// 断言文件使用并排布局，且两侧配对行保持对齐。
+pub fn assert_code_review_split_aligned(file_path: impl Into<PathBuf>) -> AssertionCallback {
+    let file_path: PathBuf = file_path.into();
+    Box::new(move |app, window_id| {
+        let Some(code_review_view) = try_single_code_review_view(app, window_id) else {
+            return AssertionOutcome::failure(
+                "code review view not yet available in the window".to_string(),
+            );
+        };
+        code_review_view.read(app, |code_review_view, ctx| {
+            match code_review_view.split_alignment_for_test(&file_path, ctx) {
+                None => AssertionOutcome::failure(format!("{file_path:?} has no base pane")),
+                Some((0, _)) => {
+                    AssertionOutcome::failure("no paired rows were laid out in both panes".into())
+                }
+                Some((_, misaligned)) => async_assert!(
+                    misaligned.is_empty(),
+                    "misaligned (base, modified) rows: {misaligned:?}"
+                ),
+            }
+        })
+    })
+}
+
+/// 断言文件使用统一布局，不存在基线侧。
+pub fn assert_code_review_unified(file_path: impl Into<PathBuf>) -> AssertionCallback {
+    let file_path: PathBuf = file_path.into();
+    Box::new(move |app, window_id| {
+        let Some(code_review_view) = try_single_code_review_view(app, window_id) else {
+            return AssertionOutcome::failure(
+                "code review view not yet available in the window".to_string(),
+            );
+        };
+        code_review_view.read(app, |code_review_view, ctx| {
+            async_assert!(
+                code_review_view
+                    .split_alignment_for_test(&file_path, ctx)
+                    .is_none(),
+                "expected {file_path:?} to have no base pane"
+            )
         })
     })
 }

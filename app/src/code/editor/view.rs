@@ -1,6 +1,9 @@
 #![cfg_attr(target_family = "wasm", allow(dead_code, unused_imports))]
 // Adding this file level gate as some of the code around editability is not used in WASM yet.
 
+use super::model::DiffDecorationMode;
+use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
+
 use crate::code::editor::{
     comment_editor::{CommentEditor, CommentEditorEvent},
     comments::PendingComment,
@@ -122,6 +125,10 @@ pub enum CodeEditorEvent {
     },
     /// Emitted when a diff hunk is reverted
     DiffReverted,
+    /// 基线侧请求撤销覆盖 `line_range` 的差异块时触发，范围使用基线行号。修改侧持有真实差异，由它执行撤销。
+    SplitBaselineRevertRequested {
+        line_range: Range<LineCount>,
+    },
     HiddenSectionExpanded,
     /// Emitted when a comment is saved. This gets propagated up so that it
     /// can be augmented with the file and repo paths and saved to the comment model.
@@ -265,6 +272,8 @@ pub struct CodeEditorView {
     comment_save_position_id: String,
     show_comment_editor_provider: Box<dyn ShowCommentEditorProvider>,
     window_id: WindowId,
+    /// 并排基线侧使用的状态。删除范围来自修改侧的差异，行号栏操作也转发给修改侧。
+    split_baseline_diff_status: Option<DiffStatus>,
 }
 
 impl CodeEditorView {
@@ -367,6 +376,7 @@ impl CodeEditorView {
             self_handle: ctx.handle(),
             nav_bar,
             comment_locations: Vec::new(),
+            split_baseline_diff_status: None,
             display_options: CodeEditorViewDisplayOptions {
                 vertical_expansion_behavior: render_options.vertical_expansion_behavior,
                 can_show_diff_ui: true,
@@ -1518,6 +1528,50 @@ impl CodeEditorView {
         self.model.as_ref(ctx).interaction_state()
     }
 
+    /// 将编辑器标记为并排基线侧，删除范围由 `removed_lines` 提供；传入 `None` 清除此标记。
+    pub fn set_split_baseline_removed_lines(
+        &mut self,
+        removed_lines: Option<&[Range<usize>]>,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        self.split_baseline_diff_status = removed_lines.map(DiffStatus::for_split_baseline);
+        ctx.notify();
+    }
+
+    pub fn is_split_baseline(&self) -> bool {
+        self.split_baseline_diff_status.is_some()
+    }
+
+    /// 撤销覆盖 `line_range` 的差异块并通知监听者。
+    pub fn revert_diff_hunk(&mut self, line_range: &Range<LineCount>, ctx: &mut ViewContext<Self>) {
+        if !FeatureFlag::RevertDiffHunk.is_enabled() {
+            return;
+        }
+        crate::send_telemetry_from_ctx!(
+            crate::code_review::telemetry_event::CodeReviewTelemetryEvent::RevertHunkClicked,
+            ctx
+        );
+        let hunk_index = self
+            .model
+            .as_ref(ctx)
+            .diff()
+            .as_ref(ctx)
+            .diff_hunk_count_before_line(line_range.start.as_usize());
+
+        self.model.update(ctx, |model, ctx| {
+            model.reverse_diff_by_index(hunk_index, ctx);
+        });
+
+        ctx.emit(CodeEditorEvent::DiffReverted);
+        ctx.notify();
+    }
+
+    pub fn set_diff_decoration_mode(&self, mode: DiffDecorationMode, ctx: &mut ViewContext<Self>) {
+        self.model.update(ctx, |model, ctx| {
+            model.set_diff_decoration_mode(mode, ctx);
+        });
+    }
+
     pub fn set_interaction_state(&self, state: InteractionState, ctx: &mut ViewContext<Self>) {
         self.model.update(ctx, |model, ctx| {
             model.set_interaction_state(state, ctx);
@@ -2059,6 +2113,25 @@ impl View for CodeEditorView {
         "CodeEditorView"
     }
 
+    fn accessibility_contents(&self, app: &AppContext) -> Option<AccessibilityContent> {
+        let (label, help) = match self.model.as_ref(app).diff_decoration_mode() {
+            DiffDecorationMode::Unified => return None,
+            DiffDecorationMode::SplitBaseline { .. } => (
+                crate::t!("code-review-diff-original"),
+                crate::t!("code-review-diff-original-help"),
+            ),
+            DiffDecorationMode::SplitModified => (
+                crate::t!("code-review-diff-modified"),
+                crate::t!("code-review-diff-modified-help"),
+            ),
+        };
+        Some(AccessibilityContent::new(
+            label,
+            help,
+            WarpA11yRole::TextareaRole,
+        ))
+    }
+
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
@@ -2078,7 +2151,9 @@ impl View for CodeEditorView {
 
         let line_number_config = self.line_number_config(app);
 
-        let diff_status = if self.display_options.can_show_diff_ui {
+        let diff_status = if let Some(status) = &self.split_baseline_diff_status {
+            status.clone()
+        } else if self.display_options.can_show_diff_ui {
             self.model.as_ref(app).diff_status(app)
         } else {
             DiffStatus::default()
@@ -2158,6 +2233,10 @@ impl View for CodeEditorView {
             self.comment_save_position_id.clone(),
         );
 
+        code_editor.set_temporary_blocks_are_gaps(!matches!(
+            self.model.as_ref(app).diff_decoration_mode(),
+            DiffDecorationMode::Unified
+        ));
         let pending_comment = &self
             .model
             .as_ref(app)

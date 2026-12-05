@@ -2851,3 +2851,74 @@ fn test_view_subscribe_then_unsubscribe_to_model_inside_callback_drops_new_subsc
         });
     });
 }
+
+#[test]
+fn test_dropped_subscribers_are_removed_from_live_source_maps() {
+    struct EmitterModel;
+
+    impl Entity for EmitterModel {
+        type Event = ();
+    }
+
+    struct SubscriberModel;
+
+    impl Entity for SubscriberModel {
+        type Event = ();
+    }
+
+    struct SubscriberView;
+
+    impl Entity for SubscriberView {
+        type Event = ();
+    }
+
+    impl super::View for SubscriberView {
+        fn render(&self, _: &AppContext) -> Box<dyn Element> {
+            Empty::new().finish()
+        }
+
+        fn ui_name() -> &'static str {
+            "SubscriberView"
+        }
+    }
+
+    impl TypedActionView for SubscriberView {
+        type Action = ();
+    }
+
+    App::test((), |mut app| async move {
+        let emitter = app.add_model(|_| EmitterModel);
+        let emitter_id = emitter.id();
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&emitter, |_, _, _| {});
+            ctx.observe_model(&emitter, |_, _| {});
+        });
+
+        let (window_id, _root) = app.add_window(WindowStyle::NotStealFocus, |_| SubscriberView);
+
+        for _ in 0..20 {
+            let model_sub = app.add_model(|_| SubscriberModel);
+            model_sub.update(&mut app, |_, ctx| {
+                ctx.subscribe_to_model(&emitter, |_, _, _| {});
+                ctx.observe(&emitter, |_, _, _| {});
+            });
+
+            let view_sub = app.add_view(window_id, |_| SubscriberView);
+            view_sub.update(&mut app, |_, ctx| {
+                ctx.subscribe_to_model(&emitter, |_, _, _, _| {});
+                ctx.observe(&emitter, |_, _, _| {});
+            });
+        }
+
+        // 强制刷新，以回收从未发出事件的源上的失效订阅。
+        app.update(|_| {});
+
+        // 源始终静默，订阅和观察记录仍必须及时释放。
+        app.update(|ctx| {
+            let subs = ctx.subscriptions.get(&emitter_id).map_or(0, |v| v.len());
+            let obs = ctx.observations.get(&emitter_id).map_or(0, |v| v.len());
+            assert_eq!(subs, 1, "应清理失效订阅并保留应用级订阅");
+            assert_eq!(obs, 1, "应清理失效观察并保留应用级观察");
+        });
+    });
+}

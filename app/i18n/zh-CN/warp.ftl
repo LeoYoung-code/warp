@@ -4588,3 +4588,40 @@ ui-menu-services = 服务
 ui-menu-show-all = 显示全部
 ui-menu-toggle-fullscreen = 切换全屏
 ui-menu-zoom = 缩放
+
+ui-lightbox-fit = 适应窗口
+
+# 工作树工具面板
+worktree-panel-title = 工作树
+worktree-panel-toggle = 切换工作树面板
+worktree-panel-open-new-tab = 在新标签中打开
+worktree-panel-delete = 删除工作树
+worktree-panel-main-protected = 不能删除主工作树
+worktree-panel-delete-branch = 删除工作树及本地分支
+worktree-panel-delete-branch-tooltip = 分支 { $branch } 已合并时一并删除
+worktree-panel-close-terminals = 删除前请关闭此工作树中的终端
+worktree-panel-add-repository = 添加仓库
+worktree-panel-invalid-repository = 此目录不是包含工作树的 Git 仓库
+worktree-panel-new = 新建工作树
+worktree-panel-main = 主工作树
+worktree-panel-open = 已打开
+worktree-panel-empty = 暂无仓库。请在 Git 仓库中打开终端，或点击 + 添加。
+worktree-panel-idle = 空闲
+worktree-panel-active = 活跃
+worktree-panel-working = 工作中
+worktree-panel-needs-input = 等待输入
+worktree-panel-agent-count = { $count } 个 Agent
+worktree-panel-deleted = 已删除工作树 { $name }。
+worktree-panel-deleted-with-branch = 已删除工作树 { $name } 和分支 { $branch }。
+worktree-panel-branch-kept = 已删除工作树 { $name }，但保留分支 { $branch }：{ $error }
+worktree-panel-delete-error = 无法删除工作树 { $name }：{ $error }
+
+toggle-suffix-split-diff-layout = 并排差异布局
+settings-code-split-diff-layout = 并排显示代码差异
+settings-code-split-diff-layout-desc = 在代码评审中并排显示修改前后的内容，长行自动换行。
+code-review-switch-to-split-diff = 切换为并排差异
+code-review-switch-to-unified-diff = 切换为统一差异
+code-review-diff-original = 原始内容
+code-review-diff-modified = 修改后内容
+code-review-diff-original-help = 并排差异中的原始文件。空白行对应仅存在于修改后文件中的行。
+code-review-diff-modified-help = 并排差异中的修改后文件。空白行对应仅存在于原始文件中的行。

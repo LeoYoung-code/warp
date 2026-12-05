@@ -184,7 +184,7 @@ jobs:
 
   update_homebrew:
     name: Update Homebrew cask
-    runs-on: macos-26-intel
+    runs-on: macos-26
     needs:
       - prepare_metadata
       - publish_release
@@ -241,6 +241,8 @@ jobs:
               name "Zap"
               desc "Open-source build of Warp terminal"
               homepage "https://github.com/LeoYoung-code/warp"
+
+              depends_on arch: :arm64
 
               app "Zap.app"
 

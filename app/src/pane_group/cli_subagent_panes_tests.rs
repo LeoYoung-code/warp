@@ -594,3 +594,51 @@ fn streaming_message_updates_continue_on_the_same_docked_conversation_view() {
         });
     });
 }
+
+#[test]
+fn divider_drag_follows_mouse_events_before_relayout() {
+    App::test((), |mut app| async move {
+        let _enabled = FeatureFlag::CLISubagentSplitPane.override_enabled(true);
+        let fixture = fixture(&mut app);
+        fixture.group.update(&mut app, |group, ctx| {
+            let peer = group
+                .open_cli_subagent_pane(fixture.source_pane_id, fixture.block_id.clone(), ctx)
+                .expect("应创建实际分屏");
+            let presenter = ctx.presenter(ctx.window_id()).unwrap();
+            let mut presenter = presenter.borrow_mut();
+            let positions = presenter.position_cache_mut();
+            positions.start();
+            positions.cache_position_indefinitely(
+                PaneId::from(fixture.source_pane_id).position_id(),
+                RectF::new(Vector2F::zero(), Vector2F::new(500., 768.)),
+            );
+            positions.cache_position_indefinitely(
+                peer.position_id(),
+                RectF::new(Vector2F::new(500., 0.), Vector2F::new(500., 768.)),
+            );
+            positions.end();
+            drop(presenter);
+            let PaneNode::Branch(branch) = &group.panes.root else {
+                panic!("应存在分屏分支");
+            };
+            group.start_resizing(
+                DraggedBorder {
+                    border_id: branch.divider_ids()[0],
+                    direction: SplitDirection::Horizontal,
+                    start_mouse_location: Vector2F::new(500., 300.),
+                    anchor: None,
+                },
+                ctx,
+            );
+            // 不执行重新布局，连续三个鼠标事件都必须计入最终位置。
+            group.resize_pane(Vector2F::new(510., 300.), ctx);
+            group.resize_pane(Vector2F::new(520., 300.), ctx);
+            group.resize_pane(Vector2F::new(530., 300.), ctx);
+            let PaneNode::Branch(branch) = &group.panes.root else {
+                panic!("应保留分屏分支");
+            };
+            float_cmp::assert_approx_eq!(f32, branch.nodes[0].0 .0, 1.06, epsilon = 0.0001);
+            float_cmp::assert_approx_eq!(f32, branch.nodes[1].0 .0, 0.94, epsilon = 0.0001);
+        });
+    });
+}

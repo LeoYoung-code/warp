@@ -139,13 +139,13 @@ impl RepoPicker {
     }
 
     fn refresh_items(&mut self, select_path: Option<&str>, ctx: &mut ViewContext<Self>) {
-        // PersistedWorkspace 已下线,不再有「之前打开过的 git 仓库」候选源,
-        // dropdown 列表永远为空,`+ Add new repo...` 作为 sticky footer 存在。
-        let items: Vec<DropdownItem<RepoPickerAction>> = Vec::new();
-
-        let path_to_select = select_path
-            .or(self.selected.as_deref())
-            .map(|s| s.to_owned());
+        // 已下线历史仓库模型，但当前传入的仓库仍须成为真正可选的项目。
+        let path_to_select = select_path.or(self.selected.as_deref()).map(str::to_owned);
+        let items = path_to_select
+            .iter()
+            .map(|path| DropdownItem::new(path.clone(), RepoPickerAction::Select(path.clone())))
+            .collect();
+        self.selected = path_to_select.clone();
         self.dropdown.update(ctx, |dropdown, ctx| {
             dropdown.set_items(items, ctx);
             if let Some(ref path) = path_to_select {

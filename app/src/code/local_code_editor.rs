@@ -251,6 +251,7 @@ impl LocalCodeEditorView {
             | CodeEditorEvent::CopiedEmptyText
             | CodeEditorEvent::DiffHunkContextAdded { .. }
             | CodeEditorEvent::DiffReverted
+            | CodeEditorEvent::SplitBaselineRevertRequested { .. }
             | CodeEditorEvent::HiddenSectionExpanded => {}
             #[cfg(windows)]
             CodeEditorEvent::WindowsCtrlC { .. } => {}

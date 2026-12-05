@@ -12,7 +12,8 @@ use nom::{
         is_digit,
     },
     combinator::{
-        all_consuming, consumed, eof, fail, flat_map, map, map_parser, recognize, value, verify,
+        all_consuming, consumed, eof, fail, flat_map, map, map_parser, opt, recognize, value,
+        verify,
     },
     error::{ContextError, ErrorKind, ParseError, context, make_error},
     multi::{fold_many_m_n, fold_many1, many_m_n, many0},
@@ -188,37 +189,72 @@ fn parse_markdown_internal<'a, E: ContextError<&'a str> + ParseError<&'a str>>(
     let mut remaining = markdown;
     let mut lines = Vec::new();
     while !remaining.is_empty() {
-        let (remaining_after_block, mut line) = block(remaining)?;
+        let (remaining_after_block, line) = block(remaining)?;
         remaining = remaining_after_block;
 
-        // Clear indentation context for non-list content and handle ordered list numbering
-        match &mut line {
-            FormattedTextLine::LineBreak => {
-                // Line breaks don't reset context
-            }
-            FormattedTextLine::UnorderedList(_) | FormattedTextLine::TaskList(_) => {
-                // List items already update indentation context during parsing
-            }
-            FormattedTextLine::OrderedList(list_item) => {
-                // For ordered lists, only the starting item's number is applied. We reset the number for
-                // subsequent items here because, in isolation, we don't know if a given list item starts a
-                // list or not.
-                if let Some(FormattedTextLine::OrderedList(prev_list_item)) = lines.last()
-                    && prev_list_item.indented_text.indent_level
-                        >= list_item.indented_text.indent_level
-                {
-                    list_item.number = None;
+        for mut line in split_paragraph_at_breaks(line) {
+            // Clear indentation context for non-list content and handle ordered list numbering
+            match &mut line {
+                FormattedTextLine::LineBreak => {
+                    // Line breaks don't reset context
+                }
+                FormattedTextLine::UnorderedList(_) | FormattedTextLine::TaskList(_) => {
+                    // List items already update indentation context during parsing
+                }
+                FormattedTextLine::OrderedList(list_item) => {
+                    // For ordered lists, only the starting item's number is applied. We reset the number for
+                    // subsequent items here because, in isolation, we don't know if a given list item starts a
+                    // list or not.
+                    if let Some(FormattedTextLine::OrderedList(prev_list_item)) = lines.last()
+                        && prev_list_item.indented_text.indent_level
+                            >= list_item.indented_text.indent_level
+                    {
+                        list_item.number = None;
+                    }
+                }
+                _ => {
+                    indentation_context.borrow_mut().clear();
                 }
             }
-            _ => {
-                // Non-list content resets indentation context
-                indentation_context.borrow_mut().clear();
-            }
+            lines.push(line);
         }
-        lines.push(line);
     }
 
     Ok((remaining, lines))
+}
+/// 在行内解析输出的片段文本中，将表示 `<br>` 的 `\n` 拆为独立的 [`FormattedTextLine::Line`]。空片段生成 [`FormattedTextLine::LineBreak`]，其他行类型保持原样。
+fn split_paragraph_at_breaks(line: FormattedTextLine) -> Vec<FormattedTextLine> {
+    let FormattedTextLine::Line(inline) = line else {
+        return vec![line];
+    };
+    if !inline.iter().any(|fragment| fragment.text.contains('\n')) {
+        return vec![FormattedTextLine::Line(inline)];
+    }
+
+    let mut lines = Vec::new();
+    let mut current: FormattedTextInline = Vec::new();
+    for fragment in inline {
+        for (i, part) in fragment.text.split('\n').enumerate() {
+            if i > 0 {
+                lines.push(if current.is_empty() {
+                    FormattedTextLine::LineBreak
+                } else {
+                    FormattedTextLine::Line(std::mem::take(&mut current))
+                });
+            }
+            if !part.is_empty() {
+                current.push(FormattedTextFragment {
+                    text: part.to_string(),
+                    styles: fragment.styles.clone(),
+                });
+            }
+        }
+    }
+    // 行尾 `<br>` 只表示一次换行，下一条输入行继续该段落；末尾空片段不额外生成空白行。
+    if !current.is_empty() {
+        lines.push(FormattedTextLine::Line(current));
+    }
+    lines
 }
 
 /// Parse a single paragraph of Markdown text.
@@ -580,7 +616,19 @@ fn parse_table_row<'a, E: ContextError<&'a str> + ParseError<&'a str>>(
 
     let (input, _) = alt((value((), parse_line_ending), value((), eof)))(input)?;
 
-    let parsed_cells = cells.iter().map(|cell| parse_cell_content(cell)).collect();
+    // 表格单元格仅支持单行，`<br>` 换行降级为分隔空格。
+    let parsed_cells = cells
+        .iter()
+        .map(|cell| {
+            parse_cell_content(cell)
+                .into_iter()
+                .map(|mut fragment| {
+                    fragment.text = fragment.text.replace('\n', " ");
+                    fragment
+                })
+                .collect()
+        })
+        .collect();
     Ok((input, parsed_cells))
 }
 
@@ -1029,6 +1077,9 @@ fn parse_inline<'a, E: ContextError<&'a str> + ParseError<&'a str>>(
             }
             InlineToken::UnderlineEnd => {
                 input = parse_underline(&mut state, remaining);
+            }
+            InlineToken::LineBreak => {
+                state.push_closed_node(FormattedTextFragment::plain_text("\n"));
             }
         }
     }
@@ -1544,6 +1595,7 @@ fn parse_inline_token<'a, E: ContextError<&'a str> + ParseError<&'a str>>(
             parse_inline_token_autolink,
             parse_inline_token_underline_start,
             parse_inline_token_underline_end,
+            parse_inline_token_line_break,
             whitespace,
             text,
             // This _must_ be the last parser in the chain. It unconditionally consumes a single
@@ -1649,6 +1701,19 @@ fn parse_inline_token_underline_end<'a, E: ContextError<&'a str> + ParseError<&'
     )(input)
 }
 
+/// 解析行内 `<br>`、`<br/>` 或 `<br />` 标签，生成显式换行。换行以片段文本中的 `\n` 表示，再由 [`split_paragraph_at_breaks`] 拆为独立行。
+fn parse_inline_token_line_break<'a, E: ContextError<&'a str> + ParseError<&'a str>>(
+    input: &'a str,
+) -> IResult<&'a str, InlineToken<'a>, E> {
+    context(
+        "line_break",
+        value(
+            InlineToken::LineBreak,
+            tuple((tag_no_case("<br"), space0, opt(char('/')), tag(">"))),
+        ),
+    )(input)
+}
+
 /// Helper to parse a run of delimiters.
 fn parse_delimiter_run<'a, E: ContextError<&'a str> + ParseError<&'a str>>(
     kind: DelimiterKind,
@@ -1694,6 +1759,8 @@ enum InlineToken<'a> {
     LinkEnd,
     /// A closing </u>, which triggers underline parsing.
     UnderlineEnd,
+    /// `<br>` 标签，生成一次显式换行。
+    LineBreak,
 }
 
 /// An entry in the [delimiter stack](https://spec.commonmark.org/0.30/#delimiter-stack)

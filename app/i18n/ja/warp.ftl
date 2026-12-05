@@ -3582,3 +3582,40 @@ settings-features-builtin-completions = 組み込み補完
 settings-features-builtin-completions-description = 組み込みのコマンド補完を優先します。
 settings-features-native-completions = Shell のネイティブ補完
 settings-features-native-completions-description = 組み込み補完に候補がない場合に Shell 補完を使用します。入力中は実行せず、補完キーで取得します。
+
+ui-lightbox-fit = ウィンドウに合わせる
+
+# 工作树工具面板
+worktree-panel-title = ワークツリー
+worktree-panel-toggle = ワークツリーパネルを切り替え
+worktree-panel-open-new-tab = 新しいタブで開く
+worktree-panel-delete = ワークツリーを削除
+worktree-panel-main-protected = メインのワークツリーは削除できません
+worktree-panel-delete-branch = ワークツリーとローカルブランチを削除
+worktree-panel-delete-branch-tooltip = マージ済みの場合は { $branch } も削除
+worktree-panel-close-terminals = 削除する前にこのワークツリーのターミナルを閉じてください
+worktree-panel-add-repository = リポジトリを追加
+worktree-panel-invalid-repository = このディレクトリには Git ワークツリーがありません
+worktree-panel-new = 新しいワークツリー
+worktree-panel-main = メインのワークツリー
+worktree-panel-open = 開いています
+worktree-panel-empty = リポジトリがありません。Git リポジトリでターミナルを開くか、+ で追加してください。
+worktree-panel-idle = 待機中
+worktree-panel-active = アクティブ
+worktree-panel-working = 作業中
+worktree-panel-needs-input = 入力待ち
+worktree-panel-agent-count = { $count } エージェント
+worktree-panel-deleted = ワークツリー { $name } を削除しました。
+worktree-panel-deleted-with-branch = ワークツリー { $name } とブランチ { $branch } を削除しました。
+worktree-panel-branch-kept = ワークツリー { $name } を削除しましたが、ブランチ { $branch } は残しました: { $error }
+worktree-panel-delete-error = ワークツリー { $name } を削除できませんでした: { $error }
+
+toggle-suffix-split-diff-layout = 左右分割の差分レイアウト
+settings-code-split-diff-layout = コードの変更を左右に並べて表示
+settings-code-split-diff-layout-desc = コードレビューで変更前と変更後の内容を左右に表示し、長い行を折り返します。
+code-review-switch-to-split-diff = 左右分割の差分に切り替え
+code-review-switch-to-unified-diff = 統合差分に切り替え
+code-review-diff-original = 変更前
+code-review-diff-modified = 変更後
+code-review-diff-original-help = 左右分割の差分に表示される変更前のファイルです。空白行は変更後のファイルにのみ存在する行に対応します。
+code-review-diff-modified-help = 左右分割の差分に表示される変更後のファイルです。空白行は変更前のファイルにのみ存在する行に対応します。

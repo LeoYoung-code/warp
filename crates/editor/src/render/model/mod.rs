@@ -185,7 +185,7 @@ const DASHED_UNDERLINE_GAP_LENGTH: f32 = 4.;
 
 /// In the future, we should also support MinimumWidth(f32) setting so the content will
 /// be laid out with a minimum width that could be larger than the viewport.
-#[derive(Default)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum WidthSetting {
     #[default]
     FitViewport,
@@ -336,6 +336,48 @@ impl<'a> RenderContentTreeRef<'a> {
         Some(target_item_count - boundary_item_count)
     }
 
+    /// 从 `offset` 开始的块在源文件中的行范围。软换行产生的额外显示行不计入，因此宽度变化不会改变该范围。
+    pub fn hard_line_range_at_offset(&self, offset: CharOffset) -> Option<Range<LineCount>> {
+        let mut cursor = self.0.cursor::<CharOffset, LayoutSummary>();
+        if !cursor.seek(&offset, SeekBias::Right) {
+            return None;
+        }
+        let start = cursor.start().hard_lines;
+        let end = start + cursor.item()?.hard_lines();
+        Some(start.into()..end.into())
+    }
+
+    /// 按缓冲区顺序返回每条源文件行的软换行显示行数；隐藏范围内的行与非文本块均按 1 行计数。
+    pub fn visual_rows_by_hard_line(&self) -> Vec<usize> {
+        let mut rows = Vec::new();
+        let mut cursor = self.0.cursor::<CharOffset, LayoutSummary>();
+        cursor.descend_to_first_item(&self.0, |_| true);
+        while let Some(item) = cursor.item() {
+            match item {
+                BlockItem::TemporaryBlock { .. } => {}
+                BlockItem::Paragraph(paragraph)
+                | BlockItem::Header { paragraph, .. }
+                | BlockItem::UnorderedList { paragraph, .. }
+                | BlockItem::OrderedList { paragraph, .. }
+                | BlockItem::TaskList { paragraph, .. } => {
+                    rows.push(paragraph.lines().as_usize().max(1));
+                }
+                BlockItem::TextBlock { paragraph_block }
+                | BlockItem::RunnableCodeBlock {
+                    paragraph_block, ..
+                } => rows.extend(
+                    paragraph_block
+                        .paragraphs()
+                        .iter()
+                        .map(|paragraph| paragraph.lines().as_usize().max(1)),
+                ),
+                other => rows.extend(std::iter::repeat_n(1, other.hard_lines().as_usize())),
+            }
+            cursor.next();
+        }
+        rows
+    }
+
     pub fn block_at_offset(&self, offset: CharOffset) -> Option<Positioned<'_, BlockItem>> {
         let mut cursor = self.0.cursor::<CharOffset, LayoutSummary>();
         if cursor.seek(&offset, SeekBias::Right) {
@@ -386,12 +428,14 @@ impl<'a> RenderContentTreeRef<'a> {
     /// Returns the cumulative Y offset (in content-space pixels) at the given line.
     ///
     /// When `line >= total_lines`, returns the total content height.
+    /// `line` 使用源文件行号，不计入软换行产生的额外显示行。
     pub fn y_offset_at_line(&self, line: LineCount) -> Pixels {
+        let line = HardLineCount::from(line);
         let summary = self.0.summary();
-        if line >= summary.lines {
+        if line >= summary.hard_lines {
             return (summary.height as f32).into_pixels();
         }
-        let mut cursor = self.0.cursor::<LineCount, LayoutSummary>();
+        let mut cursor = self.0.cursor::<HardLineCount, LayoutSummary>();
         cursor.seek_clamped(&line, SeekBias::Right);
         (cursor.start().height as f32).into_pixels()
     }
@@ -641,6 +685,8 @@ pub struct LayoutSummary {
     height: f64,
     width: Pixels,
     lines: LineCount,
+    /// 源文件行数；与 `lines` 不同，不计入软换行产生的额外显示行。
+    hard_lines: HardLineCount,
     item_count: usize,
 }
 
@@ -658,6 +704,24 @@ pub struct Width(OrderedFloat<Pixels>);
 pub struct LineCount(usize);
 
 impl_offset!(LineCount);
+
+/// 忽略软换行的源文件行数。在没有软换行时与 [`LineCount`] 相等，例如使用 [`WidthSetting::InfiniteWidth`] 时。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HardLineCount(usize);
+
+impl_offset!(HardLineCount);
+
+impl From<HardLineCount> for LineCount {
+    fn from(lines: HardLineCount) -> Self {
+        LineCount(lines.0)
+    }
+}
+
+impl From<LineCount> for HardLineCount {
+    fn from(lines: LineCount) -> Self {
+        HardLineCount(lines.0)
+    }
+}
 
 impl LineCount {
     pub fn as_u32(&self) -> u32 {
@@ -1851,6 +1915,19 @@ impl RenderState {
         self
     }
 
+    /// 修改现有渲染状态的宽度设置。变化时返回 `true`；调用者随后必须重建布局，使已有内容重新换行。
+    pub fn set_width_setting(&mut self, setting: WidthSetting) -> bool {
+        if self.width_setting == setting {
+            return false;
+        }
+        self.width_setting = setting;
+        true
+    }
+
+    pub fn width_setting(&self) -> WidthSetting {
+        self.width_setting
+    }
+
     /// Whether the surrounding container for this render state already provides horizontal
     /// scrolling over its full content area. Blocks that would otherwise introduce a nested
     /// horizontal scroll (for example, wide Markdown tables) should render at full intrinsic
@@ -2628,13 +2705,18 @@ impl RenderState {
     }
 
     /// Replace all temporary blocks in the BlockItem cache with a new set of temporary
-    fn reset_temporary_block(&self, mut blocks: HashMap<LineCount, Vec<BlockItem>>) {
+    /// 临时块按源文件行号索引，软换行产生的额外显示行不会改变其插入位置。
+    fn reset_temporary_block(&self, blocks: HashMap<LineCount, Vec<BlockItem>>) {
+        let mut blocks: HashMap<HardLineCount, Vec<BlockItem>> = blocks
+            .into_iter()
+            .map(|(line, items)| (HardLineCount::from(line), items))
+            .collect();
         let mut new_tree = SumTree::new();
         {
             let content = self.content.borrow();
-            let mut cursor = content.cursor::<LineCount, CharOffset>();
+            let mut cursor = content.cursor::<HardLineCount, CharOffset>();
 
-            if let Some(items) = blocks.remove(&LineCount::zero()) {
+            if let Some(items) = blocks.remove(&HardLineCount::zero()) {
                 for item in items {
                     new_tree.push(item);
                 }
@@ -3297,7 +3379,7 @@ impl RenderState {
     pub fn start_line_index(&self, block: &dyn RenderableBlock) -> Option<LineCount> {
         let content = self.content();
         let offset = block.viewport_item().block_offset();
-        Some(content.block_at_offset(offset)?.start_line)
+        Some(content.hard_line_range_at_offset(offset)?.start)
     }
 
     /// The line height of the first line. Different from `first_line_bounds`, this does not
@@ -3321,10 +3403,8 @@ impl RenderState {
     }
 
     pub fn line_range(&self, block: &dyn RenderableBlock) -> Option<Range<LineCount>> {
-        let start = self.start_line_index(block)?;
         let content = self.content();
-        let offset = block.viewport_item().block_offset();
-        Some(start..start + content.block_at_offset(offset)?.item.lines())
+        content.hard_line_range_at_offset(block.viewport_item().block_offset())
     }
 }
 
@@ -3517,6 +3597,7 @@ impl AddAssign<&LayoutSummary> for LayoutSummary {
         self.content_length += rhs.content_length;
         self.width = self.width.max(rhs.width);
         self.lines += rhs.lines;
+        self.hard_lines += rhs.hard_lines;
         self.item_count += rhs.item_count;
     }
 }
@@ -3675,6 +3756,22 @@ impl BlockItem {
             | BlockItem::Image { .. } => CharOffset::from(1),
             BlockItem::Table(laid_out_table) => laid_out_table.content_length(),
             BlockItem::Hidden(config) => config.content_length(),
+        }
+    }
+
+    /// 该块覆盖的源文件行数。与 [`Self::lines`] 不同，软换行段落始终只计 1 行。
+    pub fn hard_lines(&self) -> HardLineCount {
+        match self {
+            BlockItem::Paragraph(_)
+            | BlockItem::Header { .. }
+            | BlockItem::UnorderedList { .. }
+            | BlockItem::OrderedList { .. }
+            | BlockItem::TaskList { .. } => HardLineCount(1),
+            BlockItem::TextBlock { paragraph_block }
+            | BlockItem::RunnableCodeBlock {
+                paragraph_block, ..
+            } => HardLineCount(paragraph_block.paragraphs().len()),
+            _ => self.lines().into(),
         }
     }
 
@@ -4003,6 +4100,7 @@ impl sum_tree::Item for BlockItem {
             height: self.height().as_f32() as f64,
             width: self.width(),
             lines: self.lines(),
+            hard_lines: self.hard_lines(),
             item_count: 1,
         }
     }
@@ -4576,6 +4674,12 @@ impl<'a> sum_tree::Dimension<'a, LayoutSummary> for LayoutSummary {
 impl<'a> sum_tree::Dimension<'a, LayoutSummary> for LineCount {
     fn add_summary(&mut self, summary: &'a LayoutSummary) {
         *self += summary.lines;
+    }
+}
+
+impl<'a> sum_tree::Dimension<'a, LayoutSummary> for HardLineCount {
+    fn add_summary(&mut self, summary: &'a LayoutSummary) {
+        *self += summary.hard_lines;
     }
 }
 

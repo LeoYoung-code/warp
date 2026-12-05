@@ -50,6 +50,39 @@ pub struct CustomSecretRegex {
     pub name: Option<String>,
 }
 
+/// 只升级仍与旧推荐项完全一致的规则，不覆盖用户编辑或已删除的规则。
+fn upgrade_recommended_secret_regexes(regexes: &mut [CustomSecretRegex]) -> bool {
+    use crate::terminal::model::secrets::regexes as defaults;
+    let replacements = [
+        (
+            "OpenAI API Key",
+            r"\bsk-[a-zA-Z0-9]{48}\b",
+            defaults::OPENAI_API_KEY,
+        ),
+        (
+            "Anthropic API Key",
+            r"\bsk-ant-api\d{0,2}-[a-zA-Z0-9\-]{80,120}\b",
+            defaults::ANTHROPIC_API_KEY,
+        ),
+        (
+            "Generic SK API Key",
+            r"\bsk-[a-zA-Z0-9\-]{10,100}\b",
+            defaults::GENERIC_SK_API_KEY,
+        ),
+    ];
+    let mut changed = false;
+    for secret in regexes {
+        for (name, old_pattern, new_pattern) in replacements {
+            if secret.name.as_deref() == Some(name) && secret.pattern.as_str() == old_pattern {
+                secret.pattern = Regex::new(new_pattern).expect("推荐规则必须合法");
+                changed = true;
+                break;
+            }
+        }
+    }
+    changed
+}
+
 impl CustomSecretRegex {
     pub fn pattern(&self) -> &Regex {
         &self.pattern
@@ -279,8 +312,14 @@ impl PrivacySettings {
             }
         });
 
-        let user_secret_regex_list: CustomSecretRegexList =
+        let mut user_secret_regex_list: CustomSecretRegexList =
             CustomSecretRegexList::new_from_storage(ctx);
+        let mut upgraded_regexes = user_secret_regex_list.to_vec();
+        if upgrade_recommended_secret_regexes(&mut upgraded_regexes) {
+            if let Err(error) = user_secret_regex_list.set_value(upgraded_regexes, ctx) {
+                log::error!("升级推荐脱敏规则失败: {error}");
+            }
+        }
         let has_initialized_default_secret_regexes: HasInitializedDefaultSecretRegexes =
             HasInitializedDefaultSecretRegexes::new_from_storage(ctx);
 
@@ -701,3 +740,7 @@ impl Entity for PrivacySettings {
 }
 
 impl SingletonEntity for PrivacySettings {}
+
+#[cfg(test)]
+#[path = "privacy_tests.rs"]
+mod tests;

@@ -385,7 +385,10 @@ fn test_unified_diff() {
             "test.rs",
         )
         .await;
-        assert_eq!(diff.unified_diff, "--- test.rs\n+++ test.rs\n@@ -1,3 +1,4 @@\n-Hello World\n+Hallo Welt\n This is the second line.\n-This is the third.\n+This is life.\n+Moar and more\n");
+        assert_eq!(
+            diff.unified_diff,
+            "--- test.rs\n+++ test.rs\n@@ -1,3 +1,4 @@\n-Hello World\n+Hallo Welt\n This is the second line.\n-This is the third.\n+This is life.\n+Moar and more\n"
+        );
         assert_eq!(diff.lines_added, 3);
         assert_eq!(diff.lines_removed, 2);
     });
@@ -452,5 +455,40 @@ fn test_coalesce_replacements() {
 
         // Replacing "yz"
         assert_eq!(diff_model.diff_by_index(4), Some((10..11, true)));
+    });
+}
+
+#[test]
+fn change_spans_place_additions_in_base_coordinates() {
+    use warpui::App;
+
+    use super::DiffStatus;
+    use crate::code::editor::diff_alignment::ChangeSpan;
+
+    App::test((), |_| async move {
+        // 删除“b”，并在“c”后新增“x”“y”；因此新增范围从基线第 3 行开始，对应修改后第 2 行。
+        let (change_mapping, deletion_mapping) = DiffModel::compute_diff_internal(
+            MultilineStr::try_new("a\nb\nc\nd\n").unwrap(),
+            MultilineStr::try_new("a\nc\nx\ny\nd\n").unwrap(),
+        )
+        .await;
+        let status = DiffStatus {
+            change_mapping,
+            deletion_mapping,
+            marks_removed_lines: false,
+        };
+        assert_eq!(
+            status.change_spans(),
+            vec![
+                ChangeSpan {
+                    base: 1..2,
+                    modified: 1..1,
+                },
+                ChangeSpan {
+                    base: 3..3,
+                    modified: 2..4,
+                },
+            ]
+        );
     });
 }

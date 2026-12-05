@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use pathfinder_geometry::vector::{Vector2F, vec2f};
+use warp_core::features::FeatureFlag;
 use warp_core::ui::{Icon, appearance::Appearance};
 use warpui::{
     assets::asset_cache::AssetSource,
@@ -10,6 +11,9 @@ use warpui::{
 };
 
 use crate::{Component, Options as _, button};
+
+mod viewport;
+use viewport::{ImageViewport, ViewportState};
 
 /// Padding between the scrim edge and the image.
 const SCRIM_PADDING: f32 = 48.;
@@ -62,6 +66,17 @@ pub struct Lightbox {
     close_button: button::Button,
     prev_button: button::Button,
     next_button: button::Button,
+    zoom_in_button: button::Button,
+    zoom_out_button: button::Button,
+    fit_button: button::Button,
+    viewport: ViewportState,
+}
+
+impl Lightbox {
+    /// 重新打开或切换图片时恢复适应窗口并清空滚动位置。
+    pub fn reset_viewport(&self) {
+        self.viewport.reset();
+    }
 }
 
 pub struct Params<'a> {
@@ -118,6 +133,7 @@ impl Component for Lightbox {
         let on_dismiss = params.on_dismiss;
         let image_count = params.images.len();
         let current_index = params.current_index;
+        let zoom_enabled = FeatureFlag::LightboxZoom.is_enabled();
 
         // Extract current image data via direct indexing.
         let current_image = params.images.get(current_index);
@@ -148,19 +164,29 @@ impl Component for Lightbox {
             match (current_source, params.current_image_native_size) {
                 // Image source resolved AND native size known → render the image.
                 (Some(LightboxImageSource::Resolved { asset_source }), Some(native_size)) => {
-                    let image = ConstrainedBox::new(
-                        Image::new(asset_source.clone(), CacheOption::Original)
-                            .contain()
-                            .before_load(Align::new(loading_element(appearance)).finish())
-                            .finish(),
-                    )
-                    .with_max_width(native_size.x())
-                    .with_max_height(native_size.y())
-                    .finish();
-
-                    EventHandler::new(image)
-                        .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
+                    if zoom_enabled {
+                        ImageViewport::new(
+                            appearance,
+                            asset_source.clone(),
+                            native_size,
+                            self.viewport.clone(),
+                        )
                         .finish()
+                    } else {
+                        let image = ConstrainedBox::new(
+                            Image::new(asset_source.clone(), CacheOption::Original)
+                                .contain()
+                                .before_load(Align::new(loading_element(appearance)).finish())
+                                .finish(),
+                        )
+                        .with_max_width(native_size.x())
+                        .with_max_height(native_size.y())
+                        .finish();
+
+                        EventHandler::new(image)
+                            .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
+                            .finish()
+                    }
                 }
                 // No images provided at all.
                 _ if image_count == 0 => Text::new(
@@ -206,6 +232,47 @@ impl Component for Lightbox {
 
         // Stack the scrim, close button, and optional navigation arrows.
         let mut content = Stack::new().with_child(scrim);
+        if zoom_enabled && params.current_image_native_size.is_some() {
+            let mut controls = Flex::row().with_spacing(8.);
+            for (button, label, factor) in [
+                (&self.zoom_out_button, "−".to_owned(), Some(0.8)),
+                (
+                    &self.fit_button,
+                    warpui::localized_ui("ui-lightbox-fit", "适应窗口"),
+                    None,
+                ),
+                (&self.zoom_in_button, "+".to_owned(), Some(1.25)),
+            ] {
+                let viewport = self.viewport.clone();
+                controls.add_child(button.render(
+                    appearance,
+                    button::Params {
+                        content: button::Content::Label(label.into()),
+                        theme: &button::themes::Secondary,
+                        options: button::Options {
+                            on_click: Some(Box::new(move |ctx, _, _| {
+                                if let Some(factor) = factor {
+                                    viewport.zoom_by(factor);
+                                } else {
+                                    viewport.reset();
+                                }
+                                ctx.notify();
+                            })),
+                            ..button::Options::default(appearance)
+                        },
+                    },
+                ));
+            }
+            content.add_positioned_child(
+                controls.finish(),
+                OffsetPositioning::offset_from_parent(
+                    vec2f(0., -12.),
+                    ParentOffsetBounds::Unbounded,
+                    ParentAnchor::BottomMiddle,
+                    ChildAnchor::BottomMiddle,
+                ),
+            );
+        }
         content.add_positioned_child(
             close_button,
             OffsetPositioning::offset_from_parent(

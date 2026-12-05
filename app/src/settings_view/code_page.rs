@@ -7,6 +7,7 @@
 
 #[cfg(feature = "local_fs")]
 use super::features::external_editor::ExternalEditorView;
+use super::{flags, ToggleSettingActionPair};
 use super::{
     settings_page::{
         render_body_item, MatchData, PageType, SettingsPageMeta, SettingsPageViewHandle,
@@ -14,12 +15,15 @@ use super::{
     },
     LocalOnlyIconState, SettingsAction, SettingsSection, ToggleState,
 };
+use crate::code::diff_layout::{switch_diff_layout, DiffLayout};
+use crate::code_review::telemetry_event::DiffLayoutChangeSource;
 use crate::{
     appearance::Appearance, send_telemetry_from_ctx, settings::CodeSettings,
     terminal::general_settings::GeneralSettings, workspace::tab_settings::TabSettings,
     TelemetryEvent,
 };
 use ai::project_context::model::{ProjectContextModel, ProjectContextModelEvent};
+use warp_core::settings::Setting as _;
 
 use std::path::PathBuf;
 use warp_core::{features::FeatureFlag, report_if_error, settings::ToggleableSetting as _};
@@ -68,6 +72,7 @@ impl CodeSettingsPageView {
                 Box::new(AutoOpenCodeReviewPaneCodeWidget::default()),
                 Box::new(CodeReviewPanelToggleWidget::default()),
                 Box::new(CodeReviewDiffStatsToggleWidget::default()),
+                Box::new(SplitDiffLayoutToggleWidget::default()),
                 Box::new(ProjectExplorerToggleWidget::default()),
                 Box::new(GlobalSearchToggleWidget::default()),
             ];
@@ -94,6 +99,7 @@ impl CodeSettingsPageView {
                     Box::new(AutoOpenCodeReviewPaneCodeWidget::default()),
                     Box::new(CodeReviewPanelToggleWidget::default()),
                     Box::new(CodeReviewDiffStatsToggleWidget::default()),
+                    Box::new(SplitDiffLayoutToggleWidget::default()),
                     Box::new(ProjectExplorerToggleWidget::default()),
                     Box::new(GlobalSearchToggleWidget::default()),
                 ]
@@ -128,6 +134,7 @@ pub enum CodeSettingsPageAction {
     OpenProjectRules { rule_paths: Vec<PathBuf> },
     ToggleCodeReviewPanel,
     ToggleShowCodeReviewDiffStats,
+    ToggleSplitDiffLayout,
     ToggleAutoOpenCodeReviewPane,
     ToggleProjectExplorer,
     ToggleGlobalSearch,
@@ -148,6 +155,14 @@ impl TypedActionView for CodeSettingsPageView {
                     report_if_error!(settings.show_code_review_button.toggle_and_save_value(ctx));
                 });
                 ctx.notify();
+            }
+            CodeSettingsPageAction::ToggleSplitDiffLayout => {
+                let current = DiffLayout::effective(*CodeSettings::as_ref(ctx).diff_layout.value());
+                switch_diff_layout(
+                    current.toggled(),
+                    DiffLayoutChangeSource::CommandPalette,
+                    ctx,
+                );
             }
             CodeSettingsPageAction::ToggleShowCodeReviewDiffStats => {
                 TabSettings::handle(ctx).update(ctx, |settings, ctx| {
@@ -193,10 +208,22 @@ impl TypedActionView for CodeSettingsPageView {
 }
 
 pub fn init_actions_from_parent_view<T: Action + Clone>(
-    _app: &mut AppContext,
-    _context: &ContextPredicate,
-    _builder: fn(SettingsAction) -> T,
+    app: &mut AppContext,
+    context: &ContextPredicate,
+    builder: fn(SettingsAction) -> T,
 ) {
+    ToggleSettingActionPair::add_toggle_setting_action_pairs_as_bindings(
+        vec![ToggleSettingActionPair::new(
+            &crate::t!("toggle-suffix-split-diff-layout"),
+            builder(SettingsAction::Code(
+                CodeSettingsPageAction::ToggleSplitDiffLayout,
+            )),
+            context,
+            flags::SPLIT_DIFF_LAYOUT_FLAG,
+        )
+        .with_enabled(|| FeatureFlag::SideBySideDiffLayout.is_enabled())],
+        app,
+    );
 }
 
 #[cfg(feature = "local_fs")]
@@ -451,6 +478,46 @@ impl SettingsWidget for GlobalSearchToggleWidget {
                 })
                 .finish(),
             Some(crate::t!("settings-code-global-search-desc")),
+        )
+    }
+}
+
+#[derive(Default)]
+struct SplitDiffLayoutToggleWidget {
+    switch_state: SwitchStateHandle,
+}
+impl SettingsWidget for SplitDiffLayoutToggleWidget {
+    type View = CodeSettingsPageView;
+    fn search_terms(&self) -> &str {
+        "split diff layout side by side code review 并排 对比"
+    }
+    fn render(
+        &self,
+        _view: &Self::View,
+        appearance: &Appearance,
+        app: &AppContext,
+    ) -> Box<dyn Element> {
+        if !FeatureFlag::SideBySideDiffLayout.is_enabled() {
+            return Empty::new().finish();
+        }
+        let split =
+            DiffLayout::effective(*CodeSettings::as_ref(app).diff_layout.value()).is_side_by_side();
+        render_body_item::<CodeSettingsPageAction>(
+            crate::t!("settings-code-split-diff-layout"),
+            None,
+            LocalOnlyIconState::Hidden,
+            ToggleState::Enabled,
+            appearance,
+            appearance
+                .ui_builder()
+                .switch(self.switch_state.clone())
+                .check(split)
+                .build()
+                .on_click(|ctx, _, _| {
+                    ctx.dispatch_typed_action(CodeSettingsPageAction::ToggleSplitDiffLayout)
+                })
+                .finish(),
+            Some(crate::t!("settings-code-split-diff-layout-desc")),
         )
     }
 }

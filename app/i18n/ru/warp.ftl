@@ -3685,3 +3685,40 @@ settings-features-builtin-completions = Встроенное автодопол�
 settings-features-builtin-completions-description = Сначала использовать встроенные описания команд.
 settings-features-native-completions = Автодополнение оболочки
 settings-features-native-completions-description = Использовать дополнения оболочки, если встроенные не дали результатов. Запускается по клавише дополнения, а не во время ввода.
+
+ui-lightbox-fit = По размеру окна
+
+# 工作树工具面板
+worktree-panel-title = Рабочие деревья
+worktree-panel-toggle = Переключить панель рабочих деревьев
+worktree-panel-open-new-tab = Открыть в новой вкладке
+worktree-panel-delete = Удалить рабочее дерево
+worktree-panel-main-protected = Главное рабочее дерево нельзя удалить
+worktree-panel-delete-branch = Удалить рабочее дерево и локальную ветку
+worktree-panel-delete-branch-tooltip = Также удалить { $branch }, если ветка слита
+worktree-panel-close-terminals = Перед удалением закройте терминалы этого рабочего дерева
+worktree-panel-add-repository = Добавить репозиторий
+worktree-panel-invalid-repository = В этом каталоге нет рабочего дерева Git
+worktree-panel-new = Новое рабочее дерево
+worktree-panel-main = Главное рабочее дерево
+worktree-panel-open = Открыто
+worktree-panel-empty = Репозиториев пока нет. Откройте терминал в репозитории Git или добавьте его кнопкой +.
+worktree-panel-idle = Ожидание
+worktree-panel-active = Активен
+worktree-panel-working = Работает
+worktree-panel-needs-input = Ожидает ввода
+worktree-panel-agent-count = Агентов: { $count }
+worktree-panel-deleted = Рабочее дерево { $name } удалено.
+worktree-panel-deleted-with-branch = Рабочее дерево { $name } и ветка { $branch } удалены.
+worktree-panel-branch-kept = Рабочее дерево { $name } удалено, но ветка { $branch } сохранена: { $error }
+worktree-panel-delete-error = Не удалось удалить рабочее дерево { $name }: { $error }
+
+toggle-suffix-split-diff-layout = параллельное отображение различий
+settings-code-split-diff-layout = Показывать изменения кода рядом
+settings-code-split-diff-layout-desc = Показывать исходный и изменённый код рядом при проверке с переносом длинных строк.
+code-review-switch-to-split-diff = Переключить на параллельное сравнение
+code-review-switch-to-unified-diff = Переключить на объединённое сравнение
+code-review-diff-original = Исходный файл
+code-review-diff-modified = Изменённый файл
+code-review-diff-original-help = Исходный файл в параллельном сравнении. Пустые строки соответствуют строкам, которые есть только в изменённом файле.
+code-review-diff-modified-help = Изменённый файл в параллельном сравнении. Пустые строки соответствуют строкам, которые есть только в исходном файле.

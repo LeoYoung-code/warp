@@ -2889,3 +2889,6 @@ fn external_history_handoff_preserves_custom_and_ai_command_search() {
         });
     });
 }
+
+#[path = "view/worktree_panel/workspace_tests.rs"]
+mod worktree_panel_workspace_tests;

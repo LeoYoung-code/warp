@@ -151,6 +151,7 @@ pub enum WorkspaceAction {
     ToggleSshManager,
     /// 打开/关闭左侧 panel 的 Skill 管理器视图(openWarp 独有)。
     ToggleSkillManager,
+    ToggleWorktreePanel,
     AddTabWithShell {
         shell: AvailableShell,
         source: AddTabWithShellSource,
@@ -679,6 +680,7 @@ impl WorkspaceAction {
             | OpenSshTerminal { .. }
             | ToggleSshManager
             | ToggleSkillManager
+            | ToggleWorktreePanel
             | AddTabWithShell { .. }
             | AddGetStartedTab
             | AddAgentTab

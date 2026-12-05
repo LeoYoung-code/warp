@@ -46,12 +46,14 @@ use crate::workspace::view::global_search::view::{
     Event as GlobalSearchViewEvent, GlobalSearchEntryFocus, GlobalSearchView,
 };
 use crate::workspace::view::server_file_browser::{ServerFileBrowserEvent, ServerFileBrowserView};
+use crate::workspace::view::worktree_panel::WorktreePanelView;
 use crate::workspace::view::{
     LEFT_PANEL_AGENT_CONVERSATIONS_BINDING_NAME, LEFT_PANEL_GLOBAL_SEARCH_BINDING_NAME,
     LEFT_PANEL_PROJECT_EXPLORER_BINDING_NAME, LEFT_PANEL_SKILL_MANAGER_BINDING_NAME,
     LEFT_PANEL_SSH_MANAGER_BINDING_NAME, LEFT_PANEL_WARP_DRIVE_BINDING_NAME,
     OPEN_GLOBAL_SEARCH_BINDING_NAME, TOGGLE_CONVERSATION_LIST_VIEW_BINDING_NAME,
     TOGGLE_PROJECT_EXPLORER_BINDING_NAME, TOGGLE_WARP_DRIVE_BINDING_NAME,
+    TOGGLE_WORKTREE_PANEL_BINDING_NAME,
 };
 use crate::{
     appearance::Appearance,
@@ -78,6 +80,7 @@ struct MouseStateHandles {
     ssh_manager_button: MouseStateHandle,
     server_file_browser_button: MouseStateHandle,
     skill_manager_button: MouseStateHandle,
+    worktrees_button: MouseStateHandle,
 }
 
 #[derive(Clone, Debug)]
@@ -89,6 +92,7 @@ pub enum LeftPanelAction {
     SshManager,
     ServerFileBrowser,
     SkillManager,
+    Worktrees,
 }
 
 pub enum LeftPanelEvent {
@@ -148,6 +152,7 @@ pub enum ToolPanelView {
     SshManager,
     ServerFileBrowser,
     SkillManager,
+    Worktrees,
 }
 
 /// Encapsulates the active view state to enforce that all mutations go through
@@ -187,6 +192,7 @@ mod active_view_state {
         }
 
         left_panel.update_active_file_tree_subscription_state(ctx);
+        left_panel.update_worktree_panel_visibility(ctx);
     }
 }
 
@@ -217,6 +223,7 @@ pub struct LeftPanelView {
     ssh_manager_view: ViewHandle<SshManagerPanel>,
     server_file_browser_view: ViewHandle<ServerFileBrowserView>,
     skill_manager_view: ViewHandle<SkillManagerPanel>,
+    worktree_panel: ViewHandle<WorktreePanelView>,
     active_view: active_view_state::ActiveViewState,
     toolbelt_buttons: Vec<ToolbeltButtonConfig>,
     active_pane_group: Option<WeakViewHandle<PaneGroup>>,
@@ -245,6 +252,7 @@ fn toolbelt_tooltip_keybinding(binding_names: &[&'static str], app: &AppContext)
 impl LeftPanelView {
     pub fn new(
         working_directories_model: ModelHandle<WorkingDirectoriesModel>,
+        worktree_panel: ViewHandle<WorktreePanelView>,
         views: Vec<ToolPanelView>,
         ctx: &mut ViewContext<Self>,
     ) -> Self {
@@ -404,6 +412,7 @@ impl LeftPanelView {
             ssh_manager_view,
             server_file_browser_view,
             skill_manager_view,
+            worktree_panel,
             active_view: active_view_state::new(active_view),
             toolbelt_buttons,
             active_pane_group: None,
@@ -534,6 +543,18 @@ impl LeftPanelView {
                     active_icon: Some(Icon::Conversation),
                     tooltip_text: crate::t!("workspace-left-panel-agent-conversations"),
                     action: LeftPanelAction::ConversationListView,
+                    render_with_active_state: false,
+                    tooltip_keybinding: toolbelt_tooltip_keybinding(&tooltip_keybinding_names, ctx),
+                    tooltip_keybinding_names,
+                }
+            }
+            ToolPanelView::Worktrees => {
+                let tooltip_keybinding_names = vec![TOGGLE_WORKTREE_PANEL_BINDING_NAME];
+                ToolbeltButtonConfig {
+                    icon: Icon::GitBranch,
+                    active_icon: None,
+                    tooltip_text: crate::t!("worktree-panel-title"),
+                    action: LeftPanelAction::Worktrees,
                     render_with_active_state: false,
                     tooltip_keybinding: toolbelt_tooltip_keybinding(&tooltip_keybinding_names, ctx),
                     tooltip_keybinding_names,
@@ -853,6 +874,7 @@ impl LeftPanelView {
             ToolPanelView::SkillManager => {
                 ctx.focus(&self.skill_manager_view);
             }
+            ToolPanelView::Worktrees => ctx.focus(&self.worktree_panel),
         }
     }
 
@@ -1022,6 +1044,7 @@ impl LeftPanelView {
                     self.active_view.get() == ToolPanelView::ConversationListView
                 }
                 LeftPanelAction::SshManager => self.active_view.get() == ToolPanelView::SshManager,
+                LeftPanelAction::Worktrees => self.active_view.get() == ToolPanelView::Worktrees,
                 LeftPanelAction::ServerFileBrowser => {
                     self.active_view.get() == ToolPanelView::ServerFileBrowser
                 }
@@ -1169,6 +1192,9 @@ impl LeftPanelView {
                 active_view_state::set(self, ToolPanelView::ConversationListView, ctx);
                 send_telemetry_from_ctx!(TelemetryEvent::ConversationListViewOpened, ctx);
             }
+            LeftPanelAction::Worktrees => {
+                active_view_state::set(self, ToolPanelView::Worktrees, ctx);
+            }
             LeftPanelAction::SshManager => {
                 active_view_state::set(self, ToolPanelView::SshManager, ctx);
             }
@@ -1187,6 +1213,19 @@ impl LeftPanelView {
         }
 
         self.update_active_file_tree_subscription_state(ctx);
+        self.update_worktree_panel_visibility(ctx);
+    }
+
+    // 面板关闭或切到其他工具时暂停 Git 和 agent 状态轮询。
+    fn update_worktree_panel_visibility(&self, ctx: &mut ViewContext<Self>) {
+        let is_visible = self
+            .active_pane_group
+            .as_ref()
+            .and_then(|pane_group| pane_group.upgrade(ctx))
+            .is_some_and(|pane_group| pane_group.as_ref(ctx).left_panel_open)
+            && self.active_view.get() == ToolPanelView::Worktrees;
+        self.worktree_panel
+            .update(ctx, |panel, ctx| panel.set_is_visible(is_visible, ctx));
     }
 
     fn deactivate_file_tree_view_for_pane_group(
@@ -1280,6 +1319,7 @@ impl View for LeftPanelView {
                 ToolPanelView::SshManager => ctx.focus(&self.ssh_manager_view),
                 ToolPanelView::ServerFileBrowser => ctx.focus(&self.server_file_browser_view),
                 ToolPanelView::SkillManager => ctx.focus(&self.skill_manager_view),
+                ToolPanelView::Worktrees => ctx.focus(&self.worktree_panel),
             }
         }
     }
@@ -1297,6 +1337,7 @@ impl View for LeftPanelView {
             self.mouse_state_handles.ssh_manager_button.clone(),
             self.mouse_state_handles.server_file_browser_button.clone(),
             self.mouse_state_handles.skill_manager_button.clone(),
+            self.mouse_state_handles.worktrees_button.clone(),
         ];
 
         // If there is only one button in the toolbelt row,
@@ -1319,6 +1360,9 @@ impl View for LeftPanelView {
         };
 
         let content_area: Box<dyn Element> = match self.active_view.get() {
+            ToolPanelView::Worktrees => {
+                Shrinkable::new(1.0, ChildView::new(&self.worktree_panel).finish()).finish()
+            }
             ToolPanelView::ProjectExplorer => {
                 if let Some(file_tree_view) = self.active_file_tree_view(app) {
                     Shrinkable::new(

@@ -66,7 +66,7 @@ use parking_lot::FairMutex;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{vec2f, Vector2F};
 use serde::{Deserialize, Serialize};
-use tree::DEFAULT_FLEX_VALUE;
+use tree::{DividerDragAnchor, DEFAULT_FLEX_VALUE};
 use typed_path::TypedPath;
 use url::Url;
 use uuid::Uuid;
@@ -702,7 +702,10 @@ pub enum TabBarHoverIndex {
 pub struct DraggedBorder {
     border_id: EntityId,
     direction: SplitDirection,
-    previous_mouse_location: Vector2F,
+    /// 鼠标按下分隔条时的位置。
+    start_mouse_location: Vector2F,
+    /// 首次拖拽时记录两侧布局，后续事件都以此为基准，避免同一帧内的旧尺寸覆盖位移。
+    anchor: Option<DividerDragAnchor>,
 }
 
 /// Options that can be set when adding a new local terminal pane.
@@ -4742,15 +4745,23 @@ impl PaneGroup {
 
     fn resize_pane(&mut self, position: Vector2F, ctx: &mut ViewContext<Self>) {
         if let Some(border) = &mut self.dragged_border {
-            let delta = match border.direction {
-                SplitDirection::Horizontal => position.x() - border.previous_mouse_location.x(),
-                SplitDirection::Vertical => position.y() - border.previous_mouse_location.y(),
+            let offset = match border.direction {
+                SplitDirection::Horizontal => position.x() - border.start_mouse_location.x(),
+                SplitDirection::Vertical => position.y() - border.start_mouse_location.y(),
             };
 
-            self.panes.adjust_pane_size(border.border_id, delta, ctx);
-
-            border.previous_mouse_location = position;
-            ctx.notify();
+            if border.anchor.is_none() {
+                border.anchor = self.panes.divider_drag_anchor(border.border_id, ctx);
+            }
+            if let Some(anchor) = border.anchor {
+                self.panes.drag_divider(
+                    border.border_id,
+                    anchor,
+                    offset,
+                    get_minimum_pane_size(ctx),
+                );
+                ctx.notify();
+            }
         }
     }
 

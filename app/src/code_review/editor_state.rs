@@ -1,6 +1,7 @@
 use warpui::elements::MouseStateHandle;
-use warpui::{AppContext, ViewHandle};
+use warpui::{AppContext, EntityId, ViewHandle};
 
+use super::code_review_view::SplitBaselinePane;
 use crate::code::local_code_editor::LocalCodeEditorView;
 
 pub struct CodeReviewEditorState {
@@ -10,6 +11,8 @@ pub struct CodeReviewEditorState {
     /// Whether the buffer content has been loaded from disk (for global buffer mode).
     /// This is set to true when LocalCodeEditorEvent::DelayedRenderingFlushed or FailedToLoad fires.
     is_loaded: bool,
+    /// 并排布局中显示在 `editor` 左侧的只读基线面板。
+    pub(crate) baseline: Option<SplitBaselinePane>,
 }
 
 impl CodeReviewEditorState {
@@ -20,6 +23,7 @@ impl CodeReviewEditorState {
             unsaved_changes_mouse_state: MouseStateHandle::default(),
             editor_mouse_state: MouseStateHandle::default(),
             is_loaded: false,
+            baseline: None,
         }
     }
 
@@ -31,6 +35,7 @@ impl CodeReviewEditorState {
             unsaved_changes_mouse_state: MouseStateHandle::default(),
             editor_mouse_state: MouseStateHandle::default(),
             is_loaded: true,
+            baseline: None,
         }
     }
 
@@ -50,6 +55,31 @@ impl CodeReviewEditorState {
 
     pub fn unsaved_changes_mouse_state(&self) -> MouseStateHandle {
         self.unsaved_changes_mouse_state.clone()
+    }
+
+    /// 该文件显示的编辑器：并排布局先返回基线侧，再返回修改侧。
+    pub fn panes(&self) -> impl Iterator<Item = &ViewHandle<LocalCodeEditorView>> {
+        self.baseline
+            .as_ref()
+            .map(|baseline| &baseline.editor)
+            .into_iter()
+            .chain(std::iter::once(&self.editor))
+    }
+
+    /// 按编辑器标识查找属于当前文件的面板。
+    pub fn pane(&self, editor_id: EntityId) -> Option<&ViewHandle<LocalCodeEditorView>> {
+        self.panes().find(|pane| pane.id() == editor_id)
+    }
+
+    /// 按编辑器标识查找面板；未指定标识时返回修改侧。
+    pub fn pane_or_modified(
+        &self,
+        editor_id: Option<EntityId>,
+    ) -> Option<&ViewHandle<LocalCodeEditorView>> {
+        match editor_id {
+            Some(editor_id) => self.pane(editor_id),
+            None => Some(&self.editor),
+        }
     }
 
     pub fn has_unsaved_changes(&self, ctx: &AppContext) -> bool {

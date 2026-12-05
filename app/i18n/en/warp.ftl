@@ -4685,3 +4685,40 @@ ui-menu-services = Services
 ui-menu-show-all = Show All
 ui-menu-toggle-fullscreen = ToggleFullScreen
 ui-menu-zoom = Zoom
+
+ui-lightbox-fit = Fit
+
+# 工作树工具面板
+worktree-panel-title = Worktrees
+worktree-panel-toggle = Toggle worktree panel
+worktree-panel-open-new-tab = Open in new tab
+worktree-panel-delete = Delete worktree
+worktree-panel-main-protected = The main worktree cannot be deleted
+worktree-panel-delete-branch = Delete worktree and local branch
+worktree-panel-delete-branch-tooltip = Also delete { $branch } if it is merged
+worktree-panel-close-terminals = Close terminals in this worktree before deleting it
+worktree-panel-add-repository = Add repository
+worktree-panel-invalid-repository = This directory is not a Git repository with a working tree
+worktree-panel-new = New worktree
+worktree-panel-main = Main worktree
+worktree-panel-open = Open
+worktree-panel-empty = No repositories yet. Open a terminal in a Git repository or add one with +.
+worktree-panel-idle = Idle
+worktree-panel-active = Active
+worktree-panel-working = Working
+worktree-panel-needs-input = Needs input
+worktree-panel-agent-count = { $count } agents
+worktree-panel-deleted = Deleted worktree { $name }.
+worktree-panel-deleted-with-branch = Deleted worktree { $name } and branch { $branch }.
+worktree-panel-branch-kept = Deleted worktree { $name }, but kept branch { $branch }: { $error }
+worktree-panel-delete-error = Could not delete worktree { $name }: { $error }
+
+toggle-suffix-split-diff-layout = split diff layout
+settings-code-split-diff-layout = Show code changes side by side
+settings-code-split-diff-layout-desc = Show original and modified code side by side in Code Review, with long lines wrapped.
+code-review-switch-to-split-diff = Switch to split diff
+code-review-switch-to-unified-diff = Switch to unified diff
+code-review-diff-original = Original
+code-review-diff-modified = Modified
+code-review-diff-original-help = Original file in a split diff. Blank rows stand for lines that exist only in the modified file.
+code-review-diff-modified-help = Modified file in a split diff. Blank rows stand for lines that exist only in the original file.

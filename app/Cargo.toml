@@ -514,6 +514,8 @@ default = [
     "inline_code_review",
     "web_search_ui",
     "code_review_find",
+    "side_by_side_diff_layout",
+    "lightbox_zoom",
     "mcp_grouped_server_context",
     "fork_from_command",
     "context_window_usage_v2",
@@ -785,6 +787,8 @@ discard_per_file_and_all_changes = []
 ui_zoom = []
 summarization_cancellation_confirmation = []
 code_review_find = []
+side_by_side_diff_layout = []
+lightbox_zoom = []
 auto_open_code_review_pane = []
 inline_code_review = []
 summarize_conversation_command = []

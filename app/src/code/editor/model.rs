@@ -1,6 +1,8 @@
 #![cfg_attr(target_family = "wasm", allow(dead_code, unused_imports))]
 // Adding this file level gate as some of the code around editability is not used in WASM yet.
 
+use super::diff::{gap_fill_color, remove_overlay_color};
+
 use crate::code::editor::line_iterator::LineIterator;
 use crate::code_review::CodeReviewTelemetryEvent;
 use num_traits::SaturatingSub;
@@ -15,7 +17,7 @@ use warp_core::platform::SessionPlatform;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::theme::Fill;
 use warp_editor::content::anchor::Anchor;
-use warp_editor::content::edit::EditDelta;
+use warp_editor::content::edit::{EditDelta, TemporaryBlock};
 use warp_editor::content::find::{SearchConfig, SearchResults};
 use warp_editor::content::selection_model::BufferSelectionModel;
 use warp_editor::content::version::BufferVersion;
@@ -79,6 +81,7 @@ use super::comments::{EditorCommentsModel, PendingComment, PendingCommentEvent};
 use super::diff::{
     add_inline_overlay_color, DiffModel, DiffModelEvent, DiffStatus, RenderableDiffHunk,
 };
+use super::diff_alignment::{DiffAlignment, GapRun};
 use super::line::EditorLineLocation;
 use crate::code_review::comments::{CommentId, CommentOrigin, LineDiffContent};
 
@@ -112,6 +115,21 @@ enum StableEditorLineInner {
 pub enum LineBound {
     Start,
     End,
+}
+
+/// 编辑器相对于基线绘制差异的方式。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum DiffDecorationMode {
+    /// 删除行以内联方式显示在替换它们的内容上方。
+    #[default]
+    Unified,
+    /// 并排差异的修改侧：不绘制删除文本，未与新增行配对的每条删除行改为空白补齐行。
+    SplitModified,
+    /// 并排差异的基线侧：编辑器持有基线文本，没有自己的差异；删除行背景与补齐行由修改侧的对齐结果提供。
+    SplitBaseline {
+        removed_lines: Vec<Range<usize>>,
+        gaps: Vec<GapRun>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -310,6 +328,9 @@ pub struct CodeEditorModel {
     hidden_lines: ModelHandle<HiddenLinesModel>,
     /// The current state of diff navigation (collapsed, expanded, or focused on a specific hunk)
     diff_navigation_state: DiffNavigationState,
+    diff_decoration_mode: DiffDecorationMode,
+    /// 软换行导致两侧高度不一致时，用这些补齐行替代默认的一源文件行对应一条补齐行的结果。
+    split_gap_override: Option<Vec<GapRun>>,
     interaction_state: InteractionState,
     /// Only applies to scenarios where current line highlighting is possible.
     /// For example, current line highlighting will always be disabled during diff navigation.
@@ -405,6 +426,8 @@ impl CodeEditorModel {
             comments,
             hidden_lines,
             diff_navigation_state: DiffNavigationState::Collapsed,
+            diff_decoration_mode: DiffDecorationMode::Unified,
+            split_gap_override: None,
             interaction_state: InteractionState::Editable,
             show_current_line_highlights: true,
             delay_rendering: None,
@@ -454,6 +477,10 @@ impl CodeEditorModel {
         match event {
             RenderEvent::PendingEditsFlushed => {
                 self.mark_lazy_layout_initialized(ctx);
+                // 惰性布局的 `LayoutUpdated` 在任务入队时触发，此时尚未换行；只有队列刷新完成后，显示行数才是最终结果。
+                if self.soft_wrap(ctx) {
+                    ctx.emit(CodeEditorModelEvent::LayoutInvalidated);
+                }
             }
             RenderEvent::ViewportUpdated(version) => {
                 self.mark_lazy_layout_initialized(ctx);
@@ -464,7 +491,12 @@ impl CodeEditorModel {
             RenderEvent::LayoutUpdated => {
                 ctx.emit(CodeEditorModelEvent::LayoutInvalidated);
             }
-            RenderEvent::NeedsResize => {}
+            // 启用软换行时，宽度变化需要重新换行；不换行的布局不依赖视口宽度。
+            RenderEvent::NeedsResize => {
+                if self.soft_wrap(ctx) {
+                    self.rebuild_layout_and_refresh_diff(ctx);
+                }
+            }
         }
     }
 
@@ -578,8 +610,31 @@ impl CodeEditorModel {
         });
     }
 
+    /// 设置隐藏行并重建布局，使已完成布局的编辑器能够折叠新隐藏的行。
+    pub fn set_hidden_lines_and_rebuild(
+        &mut self,
+        ranges: RangeSet<warp_editor::content::text::LineCount>,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        self.set_hidden_lines(ranges, ctx);
+        self.rebuild_layout_and_refresh_diff(ctx);
+    }
+
     pub fn hidden_ranges(&self, ctx: &AppContext) -> RangeSet<CharOffset> {
         self.hidden_lines.as_ref(ctx).hidden_ranges_at_latest(ctx)
+    }
+
+    /// 隐藏行范围，行号从 0 开始，右端点不包含在内。
+    pub fn hidden_line_ranges(&self, ctx: &AppContext) -> Vec<Range<usize>> {
+        let buffer = self.content.as_ref(ctx);
+        // 隐藏范围从第一条隐藏行开始，到随后第一条可见行的起点结束；缓冲区点的行号从 1 开始。
+        let line_at =
+            |offset: CharOffset| (offset.to_buffer_point(buffer).row as usize).saturating_sub(1);
+        self.hidden_ranges(ctx)
+            .iter()
+            .map(|range| line_at(range.start)..line_at(range.end))
+            .filter(|range| !range.is_empty())
+            .collect()
     }
 
     // Set the following hidden line ranges to be visible. This is no-op if the lines are already visible.
@@ -994,6 +1049,16 @@ impl CodeEditorModel {
     /// decorations for the diffs in the editor. The [`super::element::EditorWrapper`] may still
     /// display indicators for collapsed diff hunks in its `GutterElement`.
     fn refresh_diff_state(&self, ctx: &mut ModelContext<Self>) {
+        if let DiffDecorationMode::SplitBaseline {
+            removed_lines,
+            gaps,
+        } = &self.diff_decoration_mode
+        {
+            let gaps = self.split_gap_override.as_deref().unwrap_or(gaps);
+            self.apply_split_baseline_decorations(removed_lines, gaps, ctx);
+            return;
+        }
+
         let mut all_diffs_removed_lines = Vec::new();
         let mut all_diffs_line_decorations = Vec::new();
         let mut all_diffs_text_decorations = Vec::new();
@@ -1112,6 +1177,12 @@ impl CodeEditorModel {
             }
         }
 
+        if self.diff_decoration_mode == DiffDecorationMode::SplitModified
+            && self.diff_nav_is_active()
+        {
+            all_diffs_removed_lines = self.split_modified_gap_blocks(ctx);
+        }
+
         // If there is no diff navigation, we update the `RenderState` to have no temporary blocks
         // or decorations. Other events can add decorations, e.g. the active cursor line highlight.
         self.render_state.update(ctx, |render_state, _| {
@@ -1121,6 +1192,120 @@ impl CodeEditorModel {
                 text: all_diffs_text_decorations,
             });
         });
+    }
+
+    /// 并排差异修改侧的补齐行：每条没有对应新增行的删除行对应一条补齐行。
+    fn split_modified_gap_blocks(&self, ctx: &AppContext) -> Vec<TemporaryBlock> {
+        let appearance = Appearance::as_ref(ctx);
+        match &self.split_gap_override {
+            Some(gaps) => gap_blocks(gaps, appearance),
+            None => gap_blocks(&self.split_diff_alignment(ctx).modified_gaps(), appearance),
+        }
+    }
+
+    /// 是否按视口宽度软换行，而非横向滚动。
+    pub fn soft_wrap(&self, ctx: &AppContext) -> bool {
+        self.render_state.as_ref(ctx).width_setting() == WidthSetting::FitViewport
+    }
+
+    /// 启用或关闭软换行。已有布局需要重新排版；待处理的首次布局会直接采用该设置，提前重建会导致重复排版。
+    pub fn set_soft_wrap(&mut self, wrap: bool, ctx: &mut ModelContext<Self>) {
+        let rebuild = !self.lazy_layout_enabled || self.lazy_layout_initialized;
+        let setting = if wrap {
+            WidthSetting::FitViewport
+        } else {
+            WidthSetting::InfiniteWidth
+        };
+        let changed = self.render_state.update(ctx, |render_state, _| {
+            render_state.set_width_setting(setting)
+        });
+        if changed && rebuild {
+            self.rebuild_layout_and_refresh_diff(ctx);
+        }
+    }
+
+    /// 当前布局中每条源文件行对应的显示行数。
+    pub fn visual_rows_by_line(&self, ctx: &AppContext) -> Vec<usize> {
+        self.render_state
+            .as_ref(ctx)
+            .content()
+            .visual_rows_by_hard_line()
+    }
+
+    /// 替换并排差异的补齐行；传入 `None` 时恢复对齐结果自带的补齐行。
+    pub fn set_split_gap_override(
+        &mut self,
+        gaps: Option<Vec<GapRun>>,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if self.split_gap_override == gaps {
+            return;
+        }
+        self.split_gap_override = gaps;
+        if self.diff_decoration_mode != DiffDecorationMode::Unified {
+            self.refresh_diff_state(ctx);
+        }
+    }
+
+    fn apply_split_baseline_decorations(
+        &self,
+        removed_lines: &[Range<usize>],
+        gaps: &[GapRun],
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let appearance = Appearance::as_ref(ctx);
+        let fill = remove_overlay_color(appearance);
+        let line_decorations = removed_lines
+            .iter()
+            .map(|range| {
+                LineDecoration::new(
+                    LineCount::from(range.start),
+                    LineCount::from(range.end),
+                    fill.into(),
+                )
+            })
+            .collect_vec();
+        let blocks = gap_blocks(gaps, appearance);
+        self.render_state.update(ctx, |render_state, _| {
+            render_state.add_temporary_blocks(blocks);
+            render_state.set_decorations_after_layout(UpdateDecorationAfterLayout::LineAndText {
+                line: line_decorations,
+                text: Vec::new(),
+            });
+        });
+    }
+
+    /// 将当前编辑器的基线文本与修改后文本对齐为并排行。
+    pub fn split_diff_alignment(&self, ctx: &AppContext) -> DiffAlignment {
+        let diff = self.diff.as_ref(ctx);
+        // 两侧均按 `str::lines` 计数：末尾换行结束当前行，不额外生成空行。`base_line_count` 会计入该空行，直接使用会在基线侧末尾产生虚假的删除行。
+        let base_line_count = diff.base().map_or(0, |base| base.as_str().lines().count());
+        let modified_line_count = self.content.as_ref(ctx).text().as_str().lines().count();
+        DiffAlignment::new(
+            diff.diff_status().change_spans(),
+            base_line_count,
+            modified_line_count,
+        )
+    }
+
+    pub fn diff_decoration_mode(&self) -> &DiffDecorationMode {
+        &self.diff_decoration_mode
+    }
+
+    /// 切换差异绘制方式。并排基线侧始终展开差异导航，避免光标行高亮替换删除行背景。
+    pub fn set_diff_decoration_mode(
+        &mut self,
+        mode: DiffDecorationMode,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if matches!(mode, DiffDecorationMode::SplitBaseline { .. }) {
+            self.diff_navigation_state = DiffNavigationState::Expanded;
+        }
+        if self.diff_decoration_mode == mode {
+            return;
+        }
+        self.diff_decoration_mode = mode;
+        self.refresh_diff_state(ctx);
     }
 
     /// Returns `true` if the diff navigation was toggled on. Returns `false` if the diff navigation
@@ -4052,6 +4237,21 @@ impl PlainTextEditorModel for CodeEditorModel {
 
 impl Entity for CodeEditorModel {
     type Event = CodeEditorModelEvent;
+}
+
+/// 每条补齐行使用一个不可选择的单行空白块。
+fn gap_blocks(gaps: &[GapRun], appearance: &Appearance) -> Vec<TemporaryBlock> {
+    let fill = gap_fill_color(appearance);
+    gaps.iter()
+        .flat_map(|gap| {
+            (0..gap.count).map(move |_| TemporaryBlock {
+                content: "\n".to_string(),
+                insert_before: LineCount::from(gap.insert_before),
+                line_decoration: Some(fill.into()),
+                inline_text_decorations: Vec::new(),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

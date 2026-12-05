@@ -7,7 +7,7 @@
             "is_prerelease": false,
             "is_autopush": false,
             "release_base_name": "Zap",
-            "release_body_text": "Zap release (fork of Zap Terminal, oss channel)",
+            "release_body_text": "Zap 开源版发布（oss 通道）；macOS 仅支持 Apple Silicon（arm64）。",
             "changelog_slack_channel": "",
             "gcs_cache_control_value": "",
             "web_gcs_bucket_prefix": ""

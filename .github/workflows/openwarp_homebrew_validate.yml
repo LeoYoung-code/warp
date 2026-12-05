@@ -18,7 +18,7 @@ env:
 jobs:
   validate_homebrew:
     name: Validate Homebrew cask
-    runs-on: macos-latest
+    runs-on: macos-26
     env:
       RELEASE_TAG: ${{ inputs.release_tag }}
     steps:
@@ -85,6 +85,8 @@ jobs:
               name "Zap"
               desc "Open-source build of Warp terminal"
               homepage "https://github.com/LeoYoung-code/warp"
+
+              depends_on arch: :arm64
 
               app "Zap.app"
 

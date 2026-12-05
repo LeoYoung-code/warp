@@ -15,6 +15,7 @@ mod tests;
 mod vertical_tabs;
 #[cfg(target_family = "wasm")]
 mod wasm_view;
+pub(crate) mod worktree_panel;
 pub(crate) mod zap_launch_modal;
 
 use self::vertical_tabs::telemetry::{VerticalTabsDisplayOption, VerticalTabsTelemetryEvent};
@@ -87,6 +88,7 @@ use crate::workspace::view::left_panel::{
     LeftPanelAction, LeftPanelEvent, LeftPanelView, ToolPanelView,
 };
 use crate::workspace::view::right_panel::{RightPanelEvent, RightPanelView};
+use crate::workspace::view::worktree_panel::WorktreePanelView;
 
 use crate::ui_components::window_focus_dimming::WindowFocusDimming;
 #[cfg(feature = "local_fs")]
@@ -561,6 +563,7 @@ pub(crate) const TOGGLE_NOTIFICATION_MAILBOX_BINDING_NAME: &str =
 // these won't have to be public after we deprecate the code mode v1 project explorer which is defined in terminal
 pub(crate) const TOGGLE_PROJECT_EXPLORER_BINDING_NAME: &str = "workspace:toggle_project_explorer";
 pub(crate) const TOGGLE_WARP_DRIVE_BINDING_NAME: &str = "workspace:toggle_warp_drive";
+pub(crate) const TOGGLE_WORKTREE_PANEL_BINDING_NAME: &str = "workspace:toggle_worktree_panel";
 pub(crate) const TOGGLE_RIGHT_PANEL_BINDING_NAME: &str = "workspace:toggle_right_panel";
 pub(crate) const TOGGLE_VERTICAL_TABS_PANEL_BINDING_NAME: &str =
     "workspace:toggle_vertical_tabs_panel";
@@ -975,6 +978,8 @@ pub struct Workspace {
     vertical_tabs_panel: VerticalTabsPanelState,
     left_panel_view: ViewHandle<LeftPanelView>,
     left_panel_views: Vec<ToolPanelView>,
+    worktree_panel: ViewHandle<WorktreePanelView>,
+    worktree_tabs: HashMap<EntityId, PathBuf>,
     right_panel_view: ViewHandle<RightPanelView>,
     working_directories_model: ModelHandle<pane_group::WorkingDirectoriesModel>,
     lightbox_view: Option<ViewHandle<LightboxView>>,
@@ -2559,10 +2564,15 @@ impl Workspace {
             ctx.add_model(|_| pane_group::WorkingDirectoriesModel::new());
 
         let left_panel_views = Self::compute_left_panel_views(ctx);
+        let worktree_panel = ctx.add_typed_action_view(WorktreePanelView::new);
+        ctx.subscribe_to_view(&worktree_panel, |me, _, event, ctx| {
+            me.handle_worktree_panel_event(event, ctx);
+        });
 
         let left_panel_view = ctx.add_typed_action_view(|ctx| {
             LeftPanelView::new(
                 working_directories_model.clone(),
+                worktree_panel.clone(),
                 left_panel_views.clone(),
                 ctx,
             )
@@ -2939,6 +2949,8 @@ impl Workspace {
             vertical_tabs_panel: Default::default(),
             left_panel_view,
             left_panel_views,
+            worktree_panel,
+            worktree_tabs: HashMap::new(),
             right_panel_view,
             working_directories_model,
 
@@ -3550,6 +3562,7 @@ impl Workspace {
                 LeftPanelDisplayedTab::SshManager => ToolPanelView::SshManager,
                 LeftPanelDisplayedTab::ServerFileBrowser => ToolPanelView::ServerFileBrowser,
                 LeftPanelDisplayedTab::SkillManager => ToolPanelView::SkillManager,
+                LeftPanelDisplayedTab::Worktrees => ToolPanelView::Worktrees,
             };
             lp.restore_active_view_from_snapshot(active_view, ctx);
             lp.set_active_pane_group(pane_group.clone(), &self.working_directories_model, ctx);
@@ -4471,6 +4484,7 @@ impl Workspace {
         self.notify_terminal_focus_change(focused_terminal_view_id, ambient_agent_task_id, ctx);
 
         self.update_active_session(ctx);
+        self.update_worktree_panel_activity(ctx);
     }
 
     fn update_window_title(&self, ctx: &mut ViewContext<Self>) {
@@ -15918,6 +15932,7 @@ impl Workspace {
                         .copied()
                         .unwrap_or(ToolPanelView::ZapDrive)
                     {
+                        ToolPanelView::Worktrees => crate::t!("worktree-panel-title"),
                         ToolPanelView::ProjectExplorer => {
                             crate::t!("workspace-left-panel-project-explorer")
                         }
@@ -15987,6 +16002,7 @@ impl Workspace {
                 .copied()
                 .unwrap_or(ToolPanelView::ZapDrive)
             {
+                ToolPanelView::Worktrees => crate::t!("worktree-panel-title"),
                 ToolPanelView::ProjectExplorer => {
                     crate::t!("workspace-left-panel-project-explorer")
                 }
@@ -18476,6 +18492,13 @@ impl Workspace {
         if *tab_settings.show_code_review_button.value() {
             context.set.insert(flags::SHOW_CODE_REVIEW_BUTTON_FLAG);
         }
+        if crate::code::diff_layout::DiffLayout::effective(
+            *CodeSettings::as_ref(app).diff_layout.value(),
+        )
+        .is_side_by_side()
+        {
+            context.set.insert(flags::SPLIT_DIFF_LAYOUT_FLAG);
+        }
         if *tab_settings.use_vertical_tabs.value() {
             context.set.insert(flags::USE_VERTICAL_TABS_FLAG);
         }
@@ -18753,6 +18776,9 @@ impl Workspace {
         if WarpDriveSettings::is_warp_drive_enabled(ctx) {
             views.push(ToolPanelView::ZapDrive);
         }
+        if cfg!(feature = "local_fs") {
+            views.push(ToolPanelView::Worktrees);
+        }
         // openWarp 独有:SSH 管理器,无 feature flag,默认始终显示。
         views.push(ToolPanelView::SshManager);
         if FeatureFlag::ServerFileBrowser.is_enabled() && FeatureFlag::SshRemoteServer.is_enabled()
@@ -18973,21 +18999,7 @@ impl TypedActionView for Workspace {
             SelectTabConfig(tab_config) => {
                 self.open_tab_config(tab_config.clone(), ctx);
             }
-            OpenNewWorktreeModal => {
-                let cwd = self
-                    .active_session_view(ctx)
-                    .and_then(|view| view.as_ref(ctx).pwd())
-                    .map(PathBuf::from);
-                self.new_worktree_modal.view.update(ctx, |modal, ctx| {
-                    modal.body().update(ctx, |body, ctx| {
-                        body.on_open(cwd, ctx);
-                    });
-                });
-                self.new_worktree_modal.open();
-                self.current_workspace_state.is_new_worktree_modal_open = true;
-                self.close_new_session_dropdown_menu(ctx);
-                ctx.notify();
-            }
+            OpenNewWorktreeModal => self.open_new_worktree_modal(None, ctx),
             OpenNewWorktreeRepoPicker => {
                 self.open_repo_picker_for_new_worktree_modal(ctx);
             }
@@ -19389,6 +19401,7 @@ impl TypedActionView for Workspace {
             ToggleVerticalTabsPanel => {
                 self.toggle_vertical_tabs_panel(ctx);
             }
+            ToggleWorktreePanel => self.toggle_worktree_panel(ctx),
             ToggleNotificationMailbox { select_first } => {
                 if FeatureFlag::HOANotifications.is_enabled()
                     && *AISettings::as_ref(ctx).show_agent_notifications

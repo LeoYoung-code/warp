@@ -31,7 +31,8 @@ use crate::{
         version::BufferVersion,
     },
     render::model::{
-        Height, LayoutSummary, LineCount, RenderedSelection, SoftWrapPoint, TEXT_SPACING,
+        HardLineCount, Height, LayoutSummary, LineCount, RenderedSelection, SoftWrapPoint,
+        TEXT_SPACING,
         test_utils::{TEST_STYLES, laid_out_paragraph, mock_paragraph},
     },
 };
@@ -303,6 +304,7 @@ fn test_height() {
             height: 56. + 32. + 32.,
             width: (21.).into_pixels(),
             lines: LineCount(3),
+            hard_lines: HardLineCount(3),
             item_count: 3,
         }
     );
@@ -378,11 +380,46 @@ fn test_width() {
             height: 32.,
             width: (30.).into_pixels(),
             lines: LineCount(1),
+            hard_lines: HardLineCount(1),
             item_count: 1,
         }
     );
 }
 
+#[test]
+fn hard_lines_ignore_soft_wrapping() {
+    let mut model =
+        RenderState::new_for_test(TEST_STYLES.clone(), 40.0.into_pixels(), 60.0.into_pixels());
+    let mut content = SumTree::new();
+    // 软换行为 2 行。
+    content.push(laid_out_paragraph("ABCDEFG\n", &TEST_STYLES, 40.));
+    content.push(laid_out_paragraph("ABCD\n", &TEST_STYLES, 40.));
+    // 软换行为 2 行。
+    content.push(laid_out_paragraph("ABCDEFG\n", &TEST_STYLES, 40.));
+    content.push(laid_out_paragraph("ABC\n", &TEST_STYLES, 40.));
+    assert_eq!(content.extent::<LineCount>().as_usize(), 6);
+    assert_eq!(content.extent::<HardLineCount>().as_usize(), 4);
+    let first_height = {
+        let mut first = SumTree::new();
+        first.push(laid_out_paragraph("ABCDEFG\n", &TEST_STYLES, 40.));
+        first.extent::<Height>()
+    };
+    model.set_content(content);
+
+    let tree = model.content();
+    // 最后一项是 `set_content` 追加的末尾换行标记。
+    assert_eq!(tree.visual_rows_by_hard_line(), vec![2, 1, 2, 1, 1]);
+    // 第 1 行位于第 0 行的两条显示行下方。
+    assert_eq!(
+        tree.y_offset_at_line(LineCount(1)).as_f32() as f64,
+        first_height.0.0
+    );
+    // 第 2 行从字符偏移 13 开始，是第 3 条源文件行，而非第 4 条显示行。
+    assert_eq!(
+        tree.hard_line_range_at_offset(CharOffset::from(13)),
+        Some(LineCount(2)..LineCount(3))
+    );
+}
 #[test]
 fn test_soft_wrap_point() {
     /// Helper to convert a character count to a pixel x-offset, accounting for plain-text spacing.

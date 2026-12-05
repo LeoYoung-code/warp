@@ -1,6 +1,8 @@
 #![cfg_attr(target_family = "wasm", allow(dead_code, unused_imports))]
 // Adding this file level gate as some of the code around editability is not used in WASM yet.
 
+use crate::code::editor::diff_alignment::ChangeSpan;
+
 use std::{collections::HashMap, ops::Range, rc::Rc, sync::Arc};
 
 use futures::stream::AbortHandle;
@@ -85,6 +87,15 @@ pub(crate) fn remove_inline_overlay_color(appearance: &Appearance) -> ColorU {
     color
 }
 
+/// 并排差异空白补齐行的前景色叠加到编辑器背景时使用的透明度。
+const GAP_FILL_ALPHA: u8 = 20;
+
+/// 获取适配当前主题的空白补齐行填充色。
+pub(crate) fn gap_fill_color(appearance: &Appearance) -> ColorU {
+    let mut color = appearance.theme().foreground().into_solid();
+    color.a = GAP_FILL_ALPHA;
+    color
+}
 pub enum DiffModelEvent {
     DiffUpdated {
         version: BufferVersion,
@@ -109,9 +120,23 @@ pub struct DiffStatus {
     change_mapping: RangeMap<usize, ChangeType>,
     /// A deletion that maps a line index in current content to an old range in base.
     deletion_mapping: HashMap<usize, Range<usize>>,
+    /// 变更行是否代表基线侧的删除行，而非修改侧的新增行。
+    marks_removed_lines: bool,
 }
 
 impl DiffStatus {
+    /// 并排差异基线侧的状态。该面板直接显示基线文本，每段删除范围构成可由行号栏操作的差异块，并使用删除色绘制。
+    pub fn for_split_baseline(removed_lines: &[Range<usize>]) -> Self {
+        Self {
+            change_mapping: removed_lines
+                .iter()
+                .map(|range| (range.clone(), ChangeType::Addition))
+                .collect(),
+            deletion_mapping: HashMap::new(),
+            marks_removed_lines: true,
+        }
+    }
+
     /// Returns the number of lines added and removed in the current diff.
     pub fn get_diff_lines(&self) -> (usize, usize) {
         let mut lines_added = 0;
@@ -158,9 +183,46 @@ impl DiffStatus {
                 add_color: add_color(appearance),
                 remove_color: remove_color(appearance),
             }),
+            Some(ChangeType::Addition) if self.marks_removed_lines => {
+                Some(DiffHunkDisplay::Add(remove_color(appearance)))
+            }
             Some(ChangeType::Addition) => Some(DiffHunkDisplay::Add(add_color(appearance))),
             None => None,
         }
+    }
+
+    /// 按位置排列的全部变更，每项包含基线范围与修改后范围。
+    pub fn change_spans(&self) -> Vec<ChangeSpan> {
+        let mut changes = self
+            .change_mapping
+            .iter()
+            .map(|(modified, change)| match change {
+                ChangeType::Addition => (modified.clone(), None),
+                ChangeType::Replacement { replaced_range, .. } => {
+                    (modified.clone(), Some(replaced_range.clone()))
+                }
+            })
+            .chain(
+                self.deletion_mapping
+                    .iter()
+                    .map(|(index, base)| (*index..*index, Some(base.clone()))),
+            )
+            .collect_vec();
+        changes.sort_by_key(|(modified, _)| (modified.start, modified.end));
+
+        // 新增变更没有基线位置，根据此前基线与修改后文本的行数差计算。
+        let mut base_minus_modified: isize = 0;
+        changes
+            .into_iter()
+            .map(|(modified, base)| {
+                let base = base.unwrap_or_else(|| {
+                    let start = (modified.start as isize + base_minus_modified).max(0) as usize;
+                    start..start
+                });
+                base_minus_modified += base.len() as isize - modified.len() as isize;
+                ChangeSpan { base, modified }
+            })
+            .collect()
     }
 
     /// Return the range of diff hunk lines (if any) containing the given line.

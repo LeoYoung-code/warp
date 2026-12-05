@@ -412,9 +412,39 @@ pub struct EditorWrapper<V: EditorView> {
     gutter_element_hover_target: GutterHoverTarget,
     expand_diff_indicator_width_on_hover: bool,
     comment_save_position_id: String,
+    /// 临时块是否表示并排差异中的空白补齐行。补齐行不显示行号栏内容。
+    temporary_blocks_are_gaps: bool,
 }
 
 impl<V: EditorView> EditorWrapper<V> {
+    /// 并排差异中的空白补齐行，返回相对于视口的 `(top, height, fill)`。
+    /// 补齐行没有行号栏元素，因此在此绘制背景，而不通过 [`Self::paint_removed_line_overlays`] 绘制。
+    fn gap_rows(&self) -> Vec<(f32, f32, Option<Fill>)> {
+        if !self.temporary_blocks_are_gaps {
+            return Vec::new();
+        }
+        let Some(blocks) = self.editor.blocks() else {
+            return Vec::new();
+        };
+        blocks
+            .iter()
+            .filter(|block| block.is_temporary())
+            .map(|block| {
+                let top = match &self.editor {
+                    InnerEditor::Lens(element) => {
+                        block.viewport_item().content_offset.as_f32()
+                            - element.starting_renderable_block_offset().unwrap_or(0.)
+                    }
+                    InnerEditor::FullEditor(_) => block.viewport_item().viewport_offset.as_f32(),
+                };
+                (
+                    top,
+                    block.viewport_item().content_size.y(),
+                    block.overlay_decoration(),
+                )
+            })
+            .collect()
+    }
     fn paint_removed_line_overlays(
         &self,
         origin: Vector2F,
@@ -516,6 +546,7 @@ impl<V: EditorView> EditorWrapper<V> {
             element_origin: None,
             line_number_config,
             gutter_elements: None,
+            temporary_blocks_are_gaps: false,
             diff_status,
             state_handle,
             diff_navigation_state,
@@ -534,6 +565,9 @@ impl<V: EditorView> EditorWrapper<V> {
         }
     }
 
+    pub fn set_temporary_blocks_are_gaps(&mut self, temporary_blocks_are_gaps: bool) {
+        self.temporary_blocks_are_gaps = temporary_blocks_are_gaps;
+    }
     /// Set the comment box to be displayed at a specific line
     pub fn set_comment_box(&mut self, line: EditorLineLocation, app: &AppContext) {
         let appearance = Appearance::as_ref(app);
@@ -597,6 +631,9 @@ impl<V: EditorView> EditorWrapper<V> {
             // If the block is temporary, don't render line number.
             // Currently, all temporary blocks are removal hunks, either from a deleted section,
             // or the old lines from a replacement hunk.
+            if block.is_temporary() && self.temporary_blocks_are_gaps {
+                continue;
+            }
             if block.is_temporary() {
                 let diff_range = self.diff_status.removed_diff_range(line_count);
                 let range_already_clicked = diff_range
@@ -1341,6 +1378,8 @@ impl<V: EditorView> Element for EditorWrapper<V> {
         ctx.scene
             .start_layer(ClipBounds::BoundedByActiveLayerAnd(overlay_clip));
 
+        let gap_rows = self.gap_rows();
+
         // Added/replaced lines: one rect per LineDecoration range.
         {
             let model = self.model().as_ref(app);
@@ -1353,14 +1392,34 @@ impl<V: EditorView> Element for EditorWrapper<V> {
                 InnerEditor::FullEditor(_) => model.viewport().scroll_top(),
             };
             for decoration in model.decorations().line_decoration_ranges() {
-                let start_y = content.y_offset_at_line(decoration.start);
-                let end_y = content.y_offset_at_line(decoration.end);
+                let start_y = (content.y_offset_at_line(decoration.start) - y_adjustment).as_f32();
+                let mut end_y = (content.y_offset_at_line(decoration.end) - y_adjustment).as_f32();
+                // 下一行的偏移包含其前方插入的补齐行。在第一条补齐行处停止，避免删除行的背景覆盖下方补齐行。
+                if let Some(first_gap_top) = gap_rows
+                    .iter()
+                    .map(|(top, _, _)| *top)
+                    .filter(|top| *top >= start_y && *top < end_y)
+                    .reduce(f32::min)
+                {
+                    end_y = first_gap_top;
+                }
                 ctx.scene
                     .draw_rect_without_hit_recording(RectF::new(
-                        origin + vec2f(0., (start_y - y_adjustment).as_f32()),
-                        vec2f(wrapper_size.x(), (end_y - start_y).as_f32()),
+                        origin + vec2f(0., start_y),
+                        vec2f(wrapper_size.x(), end_y - start_y),
                     ))
                     .with_background(decoration.overlay);
+            }
+        }
+
+        for (top, height, fill) in &gap_rows {
+            if let Some(fill) = fill {
+                ctx.scene
+                    .draw_rect_without_hit_recording(RectF::new(
+                        origin + vec2f(0., *top),
+                        vec2f(wrapper_size.x(), *height),
+                    ))
+                    .with_background(*fill);
             }
         }
 

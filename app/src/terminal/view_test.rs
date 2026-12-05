@@ -5627,3 +5627,61 @@ fn onekey_empty_candidates_with_empty_query_returns_empty_ordered() {
     let result = filter_and_sort_onekey_candidates(candidates.iter().copied(), "");
     assert_eq!(rows_indices(result), Vec::<usize>::new());
 }
+
+#[test]
+fn escape_keybinding_uses_negotiated_keyboard_mode() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        app.add_singleton_model(ImportedConfigModel::new);
+        app.update(crate::terminal::init);
+        let _kitty = FeatureFlag::KittyKeyboardProtocol.override_enabled(true);
+        let (window_id, terminal) = add_window_with_id_and_terminal(&mut app, None);
+        let pty_writes = Rc::new(RefCell::new(Vec::<Vec<u8>>::new()));
+        let writes = pty_writes.clone();
+        app.update(|ctx| {
+            ctx.subscribe_to_view(&terminal, move |_, event, _| {
+                if let Event::WriteBytesToPty { bytes } = event {
+                    writes.borrow_mut().push(bytes.to_vec());
+                }
+            });
+        });
+        let escape = Keystroke::parse("escape").unwrap();
+
+        terminal.update(&mut app, |view, _| {
+            view.model
+                .lock()
+                .simulate_long_running_block("read-key", "\x1b[>5u");
+        });
+        assert!(app
+            .dispatch_keystroke(window_id, &[terminal.id()], &escape, false)
+            .unwrap());
+        assert_eq!(*pty_writes.borrow(), vec![b"\x1b[27u".to_vec()]);
+
+        terminal.update(&mut app, |view, _| {
+            view.model.lock().process_bytes("\x1b[<u");
+        });
+        assert!(app
+            .dispatch_keystroke(window_id, &[terminal.id()], &escape, false)
+            .unwrap());
+        assert_eq!(
+            *pty_writes.borrow(),
+            vec![b"\x1b[27u".to_vec(), vec![escape_sequences::C0::ESC]]
+        );
+
+        // 备用屏有独立的键盘协议栈，也必须使用其协商结果。
+        terminal.update(&mut app, |view, _| {
+            view.model.lock().process_bytes("\x1b[?1049h\x1b[>5u");
+        });
+        assert!(app
+            .dispatch_keystroke(window_id, &[terminal.id()], &escape, false)
+            .unwrap());
+        assert_eq!(
+            *pty_writes.borrow(),
+            vec![
+                b"\x1b[27u".to_vec(),
+                vec![escape_sequences::C0::ESC],
+                b"\x1b[27u".to_vec(),
+            ]
+        );
+    });
+}

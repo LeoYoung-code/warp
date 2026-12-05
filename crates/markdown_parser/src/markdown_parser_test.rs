@@ -2752,3 +2752,94 @@ fn test_parse_table_with_strikethrough() {
         panic!("Expected table");
     }
 }
+
+#[test]
+fn test_parse_br_mid_paragraph() {
+    let source = "First line of the paragraph.<br>\nSecond line, after a raw `<br>`.\n";
+    assert_eq!(
+        test_parse_markdown(source),
+        vec![
+            FormattedTextLine::Line(vec![FormattedTextFragment::plain_text(
+                "First line of the paragraph."
+            )]),
+            FormattedTextLine::Line(vec![
+                FormattedTextFragment::plain_text("Second line, after a raw "),
+                FormattedTextFragment::inline_code("<br>"),
+                FormattedTextFragment::plain_text("."),
+            ]),
+        ]
+    );
+}
+
+#[test]
+fn test_parse_br_line_variants() {
+    for (source, expected_text) in [
+        ("a<br>b", vec!["a\n", "b\n"]),
+        ("a<br/>b", vec!["a\n", "b\n"]),
+        ("a<br />b", vec!["a\n", "b\n"]),
+        ("a<BR>b", vec!["a\n", "b\n"]),
+        ("a <br> b", vec!["a \n", " b\n"]),
+    ] {
+        let lines = test_parse_markdown(source);
+        let texts: Vec<String> = lines.iter().map(FormattedTextLine::raw_text).collect();
+        assert_eq!(texts, expected_text, "source: {source:?}");
+        assert!(
+            lines
+                .iter()
+                .all(|l| matches!(l, FormattedTextLine::Line(_))),
+            "source: {source:?}"
+        );
+    }
+}
+
+#[test]
+fn test_parse_br_consecutive_produces_blank_line() {
+    let lines = test_parse_markdown("a<br><br>b");
+    assert_eq!(
+        lines,
+        vec![
+            FormattedTextLine::Line(vec![FormattedTextFragment::plain_text("a")]),
+            FormattedTextLine::LineBreak,
+            FormattedTextLine::Line(vec![FormattedTextFragment::plain_text("b")]),
+        ]
+    );
+}
+
+#[test]
+fn test_parse_br_preserves_styles_across_break() {
+    // 跨越 `<br>` 的强调样式应同时应用于换行后的两行。
+    let lines = test_parse_markdown("**bold<br>text**");
+    assert_eq!(
+        lines,
+        vec![
+            FormattedTextLine::Line(vec![FormattedTextFragment::bold("bold")]),
+            FormattedTextLine::Line(vec![FormattedTextFragment::bold("text")]),
+        ]
+    );
+}
+
+#[test]
+fn test_parse_br_inside_table_cell_becomes_space() {
+    // 表格单元格只显示单行，因此 `<br>` 降级为分隔空格，而非直接显示标签文本。
+    let source =
+        "| Feature | Notes |\n| --- | --- |\n| Export | Supports CSV.<br>Also supports JSON. |\n";
+    let lines = test_parse_markdown_with_gfm_tables(source);
+    let Some(FormattedTextLine::Table(table)) = lines.first() else {
+        panic!("expected a table");
+    };
+    let cell_text: String = table.rows[0][1].iter().map(|f| f.text.as_str()).collect();
+    assert_eq!(cell_text, "Supports CSV. Also supports JSON.");
+}
+
+#[test]
+fn test_parse_br_inside_code_span_is_literal() {
+    let lines = test_parse_markdown("a `<br>` b");
+    assert_eq!(
+        lines,
+        vec![FormattedTextLine::Line(vec![
+            FormattedTextFragment::plain_text("a "),
+            FormattedTextFragment::inline_code("<br>"),
+            FormattedTextFragment::plain_text(" b"),
+        ])]
+    );
+}

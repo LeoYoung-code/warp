@@ -2,9 +2,13 @@ use std::collections::HashMap;
 use std::iter::FromIterator;
 
 use typed_path::TypedPathBuf;
+#[cfg(not(feature = "v2"))]
+use warp_command_signatures::fig_types::{Arg, Template};
 
 use crate::completer::context::CompletionContext;
 use crate::completer::engine::EngineDirEntry;
+#[cfg(not(feature = "v2"))]
+use crate::completer::engine::EngineFileType;
 use crate::completer::matchers::MatchStrategy;
 use crate::completer::testing::{
     FakeCompletionContext, MockGeneratorContext, MockPathCompletionContext,
@@ -2296,4 +2300,72 @@ fn test_powershell_parser_directives_for_case_insensitivity() {
         ),
         vec!["-Force"]
     );
+}
+
+#[cfg(not(feature = "v2"))]
+#[test]
+fn test_completes_filtered_relative_paths() {
+    // 固定依赖的旧版参数解析器不读取 generators 对象，在夹具中显式补齐模板。
+    let mut signature = warp_command_signatures::signature_by_name("docker-compose")
+        .expect("应包含 Docker Compose 的内嵌签名");
+    let file_option = signature
+        .options
+        .as_mut()
+        .expect("Docker Compose 应包含选项")
+        .iter_mut()
+        .find(|option| option.names().any(|name| name == "-f"))
+        .expect("Docker Compose 应包含文件选项");
+    file_option.arguments = Some(vec![Arg {
+        template: vec![Template::FilePaths],
+        filter_template_suggestions: Some("filter-docker-files".into()),
+        ..Arg::default()
+    }
+    .into()]);
+    // 复用依赖中实际的 YAML 过滤器，不在测试里重写过滤逻辑。
+    let docker_data = warp_command_signatures::dynamic_command_signature_data()
+        .remove("docker")
+        .expect("应包含 Docker 的动态过滤器");
+    let registry = CommandRegistry::new_for_test(
+        [signature],
+        HashMap::from([("docker-compose".to_owned(), docker_data)]),
+    );
+    let pwd = TypedPathBuf::from(TEST_WORK_DIR);
+    let path_ctx = MockPathCompletionContext::new(pwd.clone()).with_entries(
+        pwd.join("playbooks/"),
+        [
+            EngineDirEntry::test_file("cloudvps_update.yaml"),
+            EngineDirEntry::test_file("cloudvps_update.txt"),
+        ],
+    );
+    let ctx = FakeCompletionContext::new(registry)
+        .with_path_completion_context(path_ctx)
+        .with_top_level_commands(["docker-compose", "c89"]);
+    let line = "docker-compose -f playbooks/cl";
+    let results = suggestions_for_test(
+        line,
+        line.len(),
+        CompleterOptions {
+            fallback_strategy: CompletionsFallbackStrategy::None,
+            ..CompleterOptions::default()
+        },
+        &ctx,
+    )
+    .expect("文件参数应产生补全候选");
+
+    let query = results.replacement_span.slice(line);
+    assert_eq!(query, "playbooks/cl");
+    let prepared: Vec<_> = results.filter_by_query(query, &['/']).collect();
+    let [playbook] = prepared.as_slice() else {
+        let candidates: Vec<_> = prepared
+            .iter()
+            .map(|candidate| candidate.suggestion.display.as_str())
+            .collect();
+        panic!("应只保留 YAML 文件候选，实际为 {candidates:?}");
+    };
+    assert_eq!(playbook.suggestion.display, "cloudvps_update.yaml");
+    assert_eq!(
+        playbook.suggestion.replacement,
+        "playbooks/cloudvps_update.yaml"
+    );
+    assert_eq!(playbook.suggestion.file_type, Some(EngineFileType::File));
 }

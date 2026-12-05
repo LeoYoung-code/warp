@@ -7,6 +7,11 @@ use std::{
     sync::Arc,
 };
 
+use crate::code::diff_layout::switch_diff_layout;
+use crate::code_review::telemetry_event::DiffLayoutChangeSource;
+use crate::settings::{CodeSettings, CodeSettingsChangedEvent};
+use warpui::{elements::Expanded, EntityId};
+
 use crate::{
     ai::{
         agent::{AgentReviewCommentBatch, DiffSetHunk},
@@ -380,6 +385,7 @@ pub enum CodeReviewAction {
     AddDiffSetAsContext(DiffSetScope),
     CopyFilePath(PathBuf),
     OpenCommentComposerFromHeader,
+    ToggleDiffLayout,
     ShowFindBar,
     FocusView,
     OpenRepository,
@@ -509,6 +515,8 @@ pub enum CodeReviewViewEvent {
         line_col: Option<LineAndColumnArg>,
     },
     ReviewSubmitted,
+    /// 用户从当前视图切换至并排布局时触发。宿主仅在尚未最大化时最大化面板，不会反向还原已最大化的面板。
+    EnsureMaximized,
     /// Emitted when review comments are ready to be submitted.
     /// A higher-level view (RightPanelView) handles routing to an available terminal.
     SubmitReviewComments {
@@ -597,6 +605,8 @@ pub struct DiscardDialogState {
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
 struct PendingPreciseScroll {
     editor_index: usize,
+    /// 目标范围所在的面板；`None` 表示文件的修改侧。
+    pane_editor_id: Option<EntityId>,
     /// Starting character offset of the target range to scroll to.
     start_offset: CharOffset,
     /// Ending character offset of the target range to scroll to.
@@ -990,6 +1000,7 @@ impl CodeReviewView {
                 .cloned()
                 .unwrap_or_default();
 
+            self.set_split_baseline_comment_locations(&editor, &comments, ctx);
             editor.update(ctx, |local_editor, ctx| {
                 local_editor.editor().update(ctx, |code_editor, ctx| {
                     code_editor.set_comment_locations(comments.into_iter(), ctx);
@@ -1169,6 +1180,11 @@ impl CodeReviewView {
         });
         ctx.subscribe_to_model(&find_model, |me, _, event, ctx| {
             me.handle_find_model_event(event, ctx);
+        });
+        ctx.subscribe_to_model(&CodeSettings::handle(ctx), |me, _, event, ctx| {
+            if let CodeSettingsChangedEvent::DiffLayoutSetting { .. } = event {
+                me.sync_diff_layout(ctx);
+            }
         });
 
         let comment_list_view = ctx
@@ -1614,18 +1630,20 @@ impl CodeReviewView {
                 continue;
             };
 
-            let editor_id = editor_state.editor.id();
-            let ranges = matches_by_editor.remove(&editor_id).unwrap_or_default();
-            let selected_range_index = selected_match
-                .as_ref()
-                .filter(|info| info.editor_id == editor_id)
-                .map(|info| info.index_within_editor);
+            for pane in editor_state.panes() {
+                let editor_id = pane.id();
+                let ranges = matches_by_editor.remove(&editor_id).unwrap_or_default();
+                let selected_range_index = selected_match
+                    .as_ref()
+                    .filter(|info| info.editor_id == editor_id)
+                    .map(|info| info.index_within_editor);
 
-            editor_state.editor.update(ctx, |local_editor, ctx| {
-                local_editor.editor().update(ctx, |editor, ctx| {
-                    editor.set_find_highlights(ranges, selected_range_index, ctx);
+                pane.update(ctx, |local_editor, ctx| {
+                    local_editor.editor().update(ctx, |editor, ctx| {
+                        editor.set_find_highlights(ranges, selected_range_index, ctx);
+                    });
                 });
-            });
+            }
         }
     }
 
@@ -1866,7 +1884,7 @@ impl CodeReviewView {
                 code_editor_view.line_location_to_offsets(line, ctx)
             });
 
-        self.scroll_to_position(editor_index, start_offset, end_offset, buffer, ctx);
+        self.scroll_to_position(editor_index, None, start_offset, end_offset, buffer, ctx);
     }
 
     fn scroll_to_selected_match(&mut self, ctx: &mut ViewContext<Self>) {
@@ -1882,8 +1900,7 @@ impl CodeReviewView {
             file_state
                 .editor_state
                 .as_ref()
-                .map(|es| es.editor.id() == selected_match_info.editor_id)
-                .unwrap_or(false)
+                .is_some_and(|es| es.pane(selected_match_info.editor_id).is_some())
         }) else {
             return;
         };
@@ -1895,6 +1912,7 @@ impl CodeReviewView {
 
         self.scroll_to_position(
             editor_index,
+            Some(selected_match_info.editor_id),
             selected_match_info.start_offset,
             selected_match_info.end_offset,
             buffer,
@@ -1905,17 +1923,28 @@ impl CodeReviewView {
     fn scroll_to_position(
         &mut self,
         editor_index: usize,
+        pane_editor_id: Option<EntityId>,
         start_offset: CharOffset,
         end_offset: CharOffset,
         buffer: f32,
         ctx: &mut ViewContext<Self>,
     ) {
-        if let Some((start_top_y, end_bottom_y)) =
-            self.get_match_character_bounds(editor_index, start_offset, end_offset, ctx)
-        {
+        if let Some((start_top_y, end_bottom_y)) = self.get_match_character_bounds(
+            editor_index,
+            pane_editor_id,
+            start_offset,
+            end_offset,
+            ctx,
+        ) {
             // Bounds are available - apply scrolling immediately
             self.vertically_scroll_to_match(editor_index, start_top_y, end_bottom_y, buffer);
-            self.horizontally_scroll_to_match(editor_index, start_offset, end_offset, ctx);
+            self.horizontally_scroll_to_match(
+                editor_index,
+                pane_editor_id,
+                start_offset,
+                end_offset,
+                ctx,
+            );
         } else {
             // Character bounds aren't available, editor hasn't been laid out yet
             // Scroll conservatively to trigger layout without overshooting
@@ -1938,6 +1967,7 @@ impl CodeReviewView {
             // Scroll to the precise position once the editor is laid out
             self.pending_precise_scroll = Some(PendingPreciseScroll {
                 editor_index,
+                pane_editor_id,
                 start_offset,
                 end_offset,
                 buffer,
@@ -1982,6 +2012,7 @@ impl CodeReviewView {
                                 if let Some((start_top_y, end_bottom_y)) = view
                                     .get_match_character_bounds(
                                         pending.editor_index,
+                                        pending.pane_editor_id,
                                         pending.start_offset,
                                         pending.end_offset,
                                         ctx,
@@ -1995,6 +2026,7 @@ impl CodeReviewView {
                                     );
                                     view.horizontally_scroll_to_match(
                                         pending.editor_index,
+                                        pending.pane_editor_id,
                                         pending.start_offset,
                                         pending.end_offset,
                                         ctx,
@@ -2015,6 +2047,7 @@ impl CodeReviewView {
     fn get_match_character_bounds(
         &self,
         _editor_index: usize,
+        _pane_editor_id: Option<EntityId>,
         _start_offset: CharOffset,
         _end_offset: CharOffset,
         _ctx: &ViewContext<Self>,
@@ -2026,6 +2059,7 @@ impl CodeReviewView {
     fn get_match_character_bounds(
         &self,
         editor_index: usize,
+        pane_editor_id: Option<EntityId>,
         start_offset: CharOffset,
         end_offset: CharOffset,
         ctx: &ViewContext<Self>,
@@ -2039,10 +2073,9 @@ impl CodeReviewView {
             .get_index(editor_index)
             .map(|(_, fs)| fs)
             .and_then(|file_state| file_state.editor_state.as_ref())
-            .map(|editor_state| {
-                editor_state
-                    .editor
-                    .as_ref(ctx)
+            .and_then(|editor_state| editor_state.pane_or_modified(pane_editor_id))
+            .map(|pane| {
+                pane.as_ref(ctx)
                     .editor()
                     .as_ref(ctx)
                     .model
@@ -2100,6 +2133,7 @@ impl CodeReviewView {
     fn horizontally_scroll_to_match(
         &self,
         _editor_index: usize,
+        _pane_editor_id: Option<EntityId>,
         _start_offset: CharOffset,
         _end_offset: CharOffset,
         _ctx: &mut ViewContext<Self>,
@@ -2111,6 +2145,7 @@ impl CodeReviewView {
     fn horizontally_scroll_to_match(
         &self,
         editor_index: usize,
+        pane_editor_id: Option<EntityId>,
         start_offset: CharOffset,
         end_offset: CharOffset,
         ctx: &mut ViewContext<Self>,
@@ -2119,16 +2154,17 @@ impl CodeReviewView {
             return;
         };
 
-        let Some(editor_state) = state
+        let Some(pane) = state
             .file_states
             .get_index(editor_index)
             .map(|(_, fs)| fs)
             .and_then(|fs| fs.editor_state.as_ref())
+            .and_then(|editor_state| editor_state.pane_or_modified(pane_editor_id))
         else {
             return;
         };
 
-        editor_state.editor.update(ctx, |local_editor, ctx| {
+        pane.update(ctx, |local_editor, ctx| {
             local_editor.editor().update(ctx, |editor, ctx| {
                 editor
                     .model
@@ -2558,7 +2594,10 @@ impl CodeReviewView {
                     log::info!(
                         "Code Review Panel: Setting state to loading after receiving 'loading' message."
                     );
-                    repo.state = CodeReviewViewState::None;
+                    // 刷新期间保留已加载的编辑器，待新差异到达后按文件复用。
+                    if !matches!(repo.state, CodeReviewViewState::Loaded(_)) {
+                        repo.state = CodeReviewViewState::None;
+                    }
                 }
                 ctx.notify();
                 return;
@@ -2592,25 +2631,52 @@ impl CodeReviewView {
             return;
         };
 
-        // Deallocate global buffers that are going to be invalidated.
-        if let Some(repo) = self.active_repo.as_mut() {
-            repo.state = CodeReviewViewState::None;
-            GlobalBufferModel::handle(ctx).update(ctx, |model, ctx| {
-                model.remove_deallocated_buffers(ctx);
-            });
+        let previous_scroll_offset = self.viewported_list_state.get_scroll_offset();
+        let previous_scroll_file = match self.state() {
+            CodeReviewViewState::Loaded(loaded) => loaded
+                .file_states
+                .get_index(self.viewported_list_state.get_scroll_index())
+                .map(|(path, _)| path.clone()),
+            CodeReviewViewState::None
+            | CodeReviewViewState::Error(_)
+            | CodeReviewViewState::NoRepoFound => None,
+        };
+        // 将新差异与现有逐文件编辑器协调，重复刷新时复用已加载的编辑器，避免销毁整个视图后重新闪现加载占位。
+        let mut previous_states = self
+            .active_repo
+            .as_mut()
+            .and_then(|repo| repo.pop_loaded_state())
+            .map(|loaded| loaded.file_states)
+            .unwrap_or_default();
+
+        let mut file_states: IndexMap<PathBuf, FileState> = IndexMap::new();
+        for file in &diff_data.files {
+            let state = previous_states
+                .shift_remove(&file.file_diff.file_path)
+                .and_then(|existing| self.reuse_file_state_if_compatible(existing, file, ctx))
+                .unwrap_or_else(|| {
+                    self.build_view_state_for_file_diffs(std::slice::from_ref(file), ctx)
+                        .into_iter()
+                        .next()
+                        .expect("build_view_state_for_file_diffs returns one state per file")
+                });
+            file_states.insert(file.file_diff.file_path.clone(), state);
         }
+        // 先释放已移除文件的编辑器，再回收过期缓冲区，避免释放仍由复用编辑器引用的全局缓冲区。
+        drop(previous_states);
+        GlobalBufferModel::handle(ctx).update(ctx, |model, ctx| {
+            model.remove_deallocated_buffers(ctx);
+        });
 
-        // Create a new list state for this update
         self.viewported_list_state = Self::create_list_state(ctx);
-
-        let file_states_vec = self.build_view_state_for_file_diffs(&diff_data.files, ctx);
+        if let Some(index) = previous_scroll_file.and_then(|path| file_states.get_index_of(&path)) {
+            self.viewported_list_state
+                .scroll_to_with_offset(index, previous_scroll_offset);
+        }
 
         if let Some(repo) = self.active_repo.as_mut() {
             repo.state = CodeReviewViewState::Loaded(LoadedState {
-                file_states: file_states_vec
-                    .into_iter()
-                    .map(|fs| (fs.file_diff.file_path.clone(), fs))
-                    .collect(),
+                file_states,
                 total_additions: diff_data.total_additions,
                 total_deletions: diff_data.total_deletions,
                 files_changed: diff_data.files_changed,
@@ -2624,6 +2690,9 @@ impl CodeReviewView {
             self.reposition_comments_in_file(&diff_mode, ctx);
         }
 
+        if Self::effective_diff_layout(ctx).is_side_by_side() {
+            self.sync_diff_layout(ctx);
+        }
         self.update_editor_comment_markers(ctx);
 
         if let Some(comment_id) = self.pending_jump_to_comment.take() {
@@ -2679,6 +2748,46 @@ impl CodeReviewView {
         } else {
             self.flush_pending_invalidations(ctx);
         }
+    }
+
+    /// 新差异兼容时复用 `existing`，保留编辑器的已加载状态，避免重复刷新闪现加载占位；必须重建时返回 `None`。
+    fn reuse_file_state_if_compatible(
+        &self,
+        mut existing: FileState,
+        file: &FileDiffAndContent,
+        ctx: &mut ViewContext<Self>,
+    ) -> Option<FileState> {
+        // 二进制文件与缺少基线内容的文件没有可复用的编辑器。
+        if file.file_diff.is_binary || file.content_at_head.is_none() {
+            return None;
+        }
+        // 切换进入或退出删除状态会改变编辑器应显示的内容，因此必须重建。
+        if file_status_changed_deleted_state(&existing.file_diff.status, &file.file_diff.status) {
+            return None;
+        }
+        if existing.file_diff == file.file_diff {
+            // 差异完全相同（例如打开后立即发生重复刷新）时无需更新。
+            return Some(existing);
+        }
+        let editor_state = existing.editor_state.as_ref()?;
+        if editor_state.has_unsaved_changes(ctx) {
+            // 不覆盖未保存的编辑；与单文件更新路径一致，暂时保留旧差异。
+            return Some(existing);
+        }
+        let comment_line_numbers = self.repo_path().map(|repo_path| {
+            let full_file_location = repo_path.join(&file.file_diff.file_path);
+            self.comment_line_numbers_for_file(&full_file_location, ctx)
+        });
+        Self::apply_diff_to_code_editor(
+            editor_state.editor(),
+            file,
+            false,
+            &comment_line_numbers.unwrap_or_default(),
+            ctx,
+        );
+        // 新差异实际应用到编辑器后，才更新 `file_diff`。
+        existing.file_diff = file.file_diff.clone();
+        Some(existing)
     }
 
     /// Builds view state for the given file diffs, returning the list of newly created file states.
@@ -3260,6 +3369,24 @@ impl CodeReviewView {
         }
     }
 
+    /// 将 `editor` 中保存的评论附加到当前评审。
+    fn save_editor_comment(
+        &mut self,
+        editor: &ViewHandle<LocalCodeEditorView>,
+        comment: EditorReviewComment,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let Some(file_location) = editor.as_ref(ctx).file_path().map(Path::to_path_buf) else {
+            return;
+        };
+        let base = self.get_diff_base(ctx).ok();
+        let head = self.get_current_head(ctx);
+        let comment_with_file_context =
+            AttachedReviewComment::from_editor_review_comment(comment, file_location, base, head);
+        self.update_review_comment(comment_with_file_context, ctx);
+        ctx.notify();
+    }
+
     fn handle_local_code_editor_events(
         &mut self,
         editor: ViewHandle<LocalCodeEditorView>,
@@ -3317,22 +3444,7 @@ impl CodeReviewView {
                 });
             }
             LocalCodeEditorEvent::CommentSaved { comment } => {
-                let Some(file_path) = editor.as_ref(ctx).file_path() else {
-                    log::error!(
-                        "Attempted to attach code review comment to a LocalCodeEditorView without a file path"
-                    );
-                    return;
-                };
-                let base = self.get_diff_base(ctx).ok();
-                let head = self.get_current_head(ctx);
-                let comment_with_file_context = AttachedReviewComment::from_editor_review_comment(
-                    comment.clone(),
-                    file_path.to_path_buf(),
-                    base,
-                    head,
-                );
-                self.update_review_comment(comment_with_file_context, ctx);
-                ctx.notify();
+                self.save_editor_comment(&editor, comment.clone(), ctx);
             }
             LocalCodeEditorEvent::DeleteComment { id } => {
                 self.delete_comment_by_id(*id, ctx);
@@ -4305,8 +4417,9 @@ impl CodeReviewView {
             || FeatureFlag::DiffSetAsContext.is_enabled()
             || FeatureFlag::FileAndDiffSetComments.is_enabled();
         let has_changes = matches!(self.state(), CodeReviewViewState::Loaded(loaded) if !loaded.to_diff_stats().has_no_changes());
-        let has_header_menu_items =
-            has_menu_flags && (!FeatureFlag::GitOperationsInCodeReview.is_enabled() || has_changes);
+        let has_header_menu_items = FeatureFlag::SideBySideDiffLayout.is_enabled()
+            || (has_menu_flags
+                && (!FeatureFlag::GitOperationsInCodeReview.is_enabled() || has_changes));
 
         let code_review_header_fields = CodeReviewHeaderFields {
             is_in_split_pane,
@@ -5357,8 +5470,26 @@ impl CodeReviewView {
                 theme,
             )
         } else if let Some(editor_state) = file.editor_state.as_ref() {
+            let modified = ChildView::new(&editor_state.editor).finish();
+            let panes = match editor_state.baseline.as_ref() {
+                Some(baseline) => Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_child(
+                        Expanded::new(1., ChildView::new(&baseline.editor).finish()).finish(),
+                    )
+                    .with_child(
+                        ConstrainedBox::new(
+                            Rect::new().with_background(theme.surface_3()).finish(),
+                        )
+                        .with_width(1.)
+                        .finish(),
+                    )
+                    .with_child(Expanded::new(1., modified).finish())
+                    .finish(),
+                None => modified,
+            };
             Hoverable::new(editor_state.editor_mouse_state.clone(), |_| {
-                Container::new(ChildView::new(&editor_state.editor).finish())
+                Container::new(panes)
                     .with_corner_radius(CornerRadius::with_bottom(Radius::Pixels(8.)))
                     .with_background(theme.background())
                     .with_border(
@@ -5753,13 +5884,22 @@ impl CodeReviewView {
                 // Otherwise, the undo and save actions will not work.
                 ctx.focus_self();
             }
+            CodeEditorEvent::SplitBaselineRevertRequested { .. } => {}
             CodeEditorEvent::HiddenSectionExpanded => {
-                if let CodeReviewViewState::Loaded(LoadedState { file_states, .. }) = self.state() {
-                    if let Some(index) = file_states.get_index_of(&file_path) {
-                        self.viewported_list_state
-                            .invalidate_height_for_index(index);
-                        ctx.notify();
+                self.sync_split_pane(&file_path, ctx);
+                self.invalidate_file_height(&file_path, ctx);
+            }
+            CodeEditorEvent::LayoutInvalidated => {
+                if Self::effective_diff_layout(ctx).is_side_by_side() {
+                    self.sync_split_wrap(&file_path, ctx);
+                }
+            }
+            CodeEditorEvent::DiffUpdated => {
+                if Self::effective_diff_layout(ctx).is_side_by_side() {
+                    if self.sync_split_pane(&file_path, ctx) {
+                        self.refresh_after_baseline_created(ctx);
                     }
+                    self.invalidate_file_height(&file_path, ctx);
                 }
             }
             CodeEditorEvent::Focused => {
@@ -6745,6 +6885,7 @@ impl CodeReviewView {
         let mut items = Vec::new();
 
         if !FeatureFlag::FileAndDiffSetComments.is_enabled() {
+            self.push_diff_layout_menu_item(&mut items, ctx);
             return items;
         }
 
@@ -6781,7 +6922,44 @@ impl CodeReviewView {
                 .into_item(),
         );
 
+        self.push_diff_layout_menu_item(&mut items, ctx);
         items
+    }
+    /// 并排差异按设计自动扩展到全宽。只请求最大化，之后最小化面板仍保留并排布局。
+    fn ensure_maximized(&mut self, ctx: &mut ViewContext<Self>) {
+        match &self.focus_handle {
+            Some(handle) => {
+                if handle.split_pane_state(ctx).is_in_split_pane() && !handle.is_maximized(ctx) {
+                    ctx.emit(CodeReviewViewEvent::Pane(PaneEvent::ToggleMaximized));
+                }
+            }
+            None => ctx.emit(CodeReviewViewEvent::EnsureMaximized),
+        }
+    }
+
+    /// 追加统一与并排布局的切换项；前面已有菜单项时先插入分隔线。没有变更时也显示，因为该设置同样适用于后续差异。
+    fn push_diff_layout_menu_item(
+        &self,
+        items: &mut Vec<MenuItem<CodeReviewAction>>,
+        app: &AppContext,
+    ) {
+        if !FeatureFlag::SideBySideDiffLayout.is_enabled() {
+            return;
+        }
+        if !items.is_empty() {
+            items.push(MenuItem::Separator);
+        }
+        let label = if Self::effective_diff_layout(app).is_side_by_side() {
+            crate::t!("code-review-switch-to-unified-diff")
+        } else {
+            crate::t!("code-review-switch-to-split-diff")
+        };
+        items.push(
+            MenuItemFields::new(label)
+                .with_icon(warp_core::ui::icons::Icon::Diff)
+                .with_on_select_action(CodeReviewAction::ToggleDiffLayout)
+                .into_item(),
+        );
     }
 
     /// New menu items — individually gated, includes discard and AI check.
@@ -6964,7 +7142,7 @@ impl CodeReviewView {
                     .values()
                     .filter(|file| file.is_expanded)
                     .filter_map(|file| file.editor_state.as_ref())
-                    .map(|state| state.editor.clone()),
+                    .flat_map(|state| state.panes().cloned().collect::<Vec<_>>()),
             ),
             _ => Box::new(std::iter::empty()),
         }
@@ -7286,6 +7464,13 @@ impl TypedActionView for CodeReviewView {
                 self.update_header_dropdown_active_state(ctx);
                 ctx.notify();
             }
+            CodeReviewAction::ToggleDiffLayout => {
+                let next = Self::effective_diff_layout(ctx).toggled();
+                switch_diff_layout(next, DiffLayoutChangeSource::HeaderMenu, ctx);
+                if next.is_side_by_side() {
+                    self.ensure_maximized(ctx);
+                }
+            }
             CodeReviewAction::OpenCommentComposerFromHeader => {
                 // Show the review comment composer overlay if it's not already open.
                 let existing_comment = self.get_existing_diffset_comment(ctx);
@@ -7600,6 +7785,10 @@ impl ShowCommentEditorProvider for ShowCommentEditor {
             || comment_list_view_position.contains_point(editor_line_location.lower_left())
     }
 }
+
+#[path = "split_diff.rs"]
+mod split_diff;
+pub(crate) use split_diff::SplitBaselinePane;
 
 #[path = "scroll_preservation.rs"]
 mod scroll_preservation;

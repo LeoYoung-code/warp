@@ -1,3 +1,4 @@
+use crate::code::diff_layout::DiffLayout;
 use crate::code_review::diff_state::DiffMode;
 use crate::server::telemetry::CLIAgentType;
 use crate::view_components::find::FindDirection;
@@ -111,6 +112,16 @@ pub enum PaneStateChange {
     #[serde(rename = "maximized")]
     Maximized,
 }
+/// 差异布局切换的来源。
+#[derive(Clone, Copy, Debug, Serialize)]
+pub enum DiffLayoutChangeSource {
+    /// 代码评审标题栏的更多菜单。
+    #[serde(rename = "header_menu")]
+    HeaderMenu,
+    /// 命令面板中的切换命令。
+    #[serde(rename = "command_palette")]
+    CommandPalette,
+}
 
 /// Telemetry events associated with the code review pane.
 #[derive(Serialize, Debug)]
@@ -139,6 +150,12 @@ pub enum CodeReviewTelemetryEvent {
     BaseChanged {
         /// The new diff mode.
         mode: DiffMode,
+    },
+    /// 用户切换统一布局与并排布局时触发。
+    DiffLayoutChanged {
+        from: DiffLayout,
+        to: DiffLayout,
+        source: DiffLayoutChangeSource,
     },
     /// Failure when we are calculating the diff metadata.
     CalculateDiffMetadataFailed { error: String },
