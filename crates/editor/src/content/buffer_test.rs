@@ -2,6 +2,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use enum_iterator::all;
 use line_ending::LineEnding;
 use markdown_parser::{
     FormattedIndentTextInline, FormattedText, FormattedTextFragment, FormattedTextLine, parse_html,
@@ -12,6 +13,7 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use serde_yaml::{Mapping, Value};
 use vec1::{Vec1, vec1};
+use warpui::fonts::Weight;
 use warpui::{App, AppContext, ModelContext, ModelHandle, ReadModel};
 
 use crate::content::buffer::{
@@ -1912,6 +1914,110 @@ fn test_block_style() {
                 ]
             );
         });
+    });
+}
+
+#[test]
+fn test_block_style_strips_every_font_weight() {
+    App::test((), |mut app| async move {
+        for weight in all::<Weight>() {
+            let buffer = app.add_model(|_| Buffer::new(Box::new(|_, _| IndentBehavior::Ignore)));
+            let selection = app.add_model(|_| BufferSelectionModel::new(buffer.clone()));
+
+            buffer.update(&mut app, |buffer, ctx| {
+                let _ = buffer.edit_internal_first_selection(
+                    CharOffset::from(1)..CharOffset::from(1),
+                    "test",
+                    TextStyles::default(),
+                    selection.clone(),
+                    ctx,
+                );
+                buffer.set_selection(
+                    CharOffset::from(1)..CharOffset::from(3),
+                    selection.clone(),
+                    ctx,
+                );
+                let mut styles = TextStyles::default();
+                styles.set_weight(weight);
+                let _ = buffer.style_internal(styles, selection.clone(), ctx);
+                let active_styles: TextStyles = buffer
+                    .text_styles_with_metadata_at(CharOffset::from(1))
+                    .into();
+                assert_eq!(active_styles.get_weight(), weight);
+
+                buffer
+                    .block_style_range(
+                        CharOffset::from(1)..CharOffset::from(5),
+                        BufferBlockStyle::CodeBlock {
+                            code_block_type: Default::default(),
+                        },
+                        selection.clone(),
+                        ctx,
+                    )
+                    .delta
+                    .expect("转换代码块应产生编辑");
+                assert_eq!(
+                    buffer.content.debug(),
+                    "<code:Shell>test<text>",
+                    "{weight:?}"
+                );
+            });
+        }
+    });
+}
+
+#[test]
+fn test_unstyle_specific_weight_only_removes_matching_weight() {
+    App::test((), |mut app| async move {
+        for weight in all::<Weight>() {
+            for target in all::<Weight>() {
+                let buffer =
+                    app.add_model(|_| Buffer::new(Box::new(|_, _| IndentBehavior::Ignore)));
+                let selection = app.add_model(|_| BufferSelectionModel::new(buffer.clone()));
+
+                buffer.update(&mut app, |buffer, ctx| {
+                    let _ = buffer.edit_internal_first_selection(
+                        CharOffset::from(1)..CharOffset::from(1),
+                        "test",
+                        TextStyles::default(),
+                        selection.clone(),
+                        ctx,
+                    );
+                    buffer.set_selection(
+                        CharOffset::from(1)..CharOffset::from(3),
+                        selection.clone(),
+                        ctx,
+                    );
+                    let mut styles = TextStyles::default().italic();
+                    styles.set_weight(weight);
+                    let _ = buffer.style_internal(styles, selection.clone(), ctx);
+                    let active_styles: TextStyles = buffer
+                        .text_styles_with_metadata_at(CharOffset::from(1))
+                        .into();
+                    assert_eq!(active_styles.get_weight(), weight);
+                    assert!(active_styles.is_italic());
+
+                    let mut styles = TextStyles::default();
+                    styles.set_weight(target);
+                    let _ = buffer.unstyle_internal(styles, selection.clone(), ctx);
+
+                    let expected = if weight == target {
+                        Weight::Normal
+                    } else {
+                        weight
+                    };
+                    let active_styles: TextStyles = buffer
+                        .text_styles_with_metadata_at(CharOffset::from(1))
+                        .into();
+                    assert_eq!(
+                        active_styles.get_weight(),
+                        expected,
+                        "仅清除 {target:?} 时的 {weight:?}",
+                    );
+                    assert!(active_styles.is_italic());
+                });
+            }
+        }
     });
 }
 

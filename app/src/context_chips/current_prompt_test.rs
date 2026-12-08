@@ -1192,7 +1192,11 @@ fn test_git_status_change_updates_chip_value() {
     App::test((), |mut app| async move {
         app.add_singleton_model(|_| {
             Prompt::mock_with(
-                [ContextChipKind::ShellGitBranch],
+                [
+                    ContextChipKind::ShellGitBranch,
+                    ContextChipKind::GitDiffStats,
+                    ContextChipKind::WorkingDirectory,
+                ],
                 false,
                 WarpPromptSeparator::None,
             )
@@ -1264,6 +1268,75 @@ fn test_git_status_change_updates_chip_value() {
                 )),
                 "Chip value should reflect the new branch name after metadata change"
             );
+        });
+
+        current_prompt.update(&mut app, |cp, _| {
+            cp.update_chip_value(
+                &ContextChipKind::WorkingDirectory,
+                Some(crate::context_chips::ChipValue::Text("/keep".to_string())),
+            );
+            cp.update_on_click_value(
+                &ContextChipKind::ShellGitBranch,
+                Some(vec!["feature-branch".to_string(), "main".to_string()]),
+            );
+            for kind in [
+                ContextChipKind::ShellGitBranch,
+                ContextChipKind::GitDiffStats,
+            ] {
+                assert!(
+                    cp.latest_chip_value(&kind).is_some(),
+                    "{kind:?} 必须先有旧值"
+                );
+            }
+        });
+
+        git_status.update(&mut app, |model, ctx| {
+            model.set_metadata_for_test(None, ctx);
+        });
+
+        app.read(|ctx| {
+            let cp = current_prompt.as_ref(ctx);
+            for kind in [
+                ContextChipKind::ShellGitBranch,
+                ContextChipKind::GitDiffStats,
+            ] {
+                assert_eq!(cp.latest_chip_value(&kind), None, "{kind:?} 应清除旧值");
+            }
+            assert_eq!(
+                cp.states[&ContextChipKind::ShellGitBranch].last_on_click_values,
+                None,
+                "分支菜单不应保留失效仓库的候选项"
+            );
+            assert_eq!(
+                cp.latest_chip_value(&ContextChipKind::WorkingDirectory),
+                Some(&crate::context_chips::ChipValue::Text("/keep".to_string())),
+                "仓库失效不应清除其他提示信息"
+            );
+        });
+
+        git_status.update(&mut app, |model, ctx| {
+            model.set_metadata_for_test(
+                Some(GitStatusMetadata {
+                    current_branch_name: "restored-branch".to_string(),
+                    main_branch_name: "main".to_string(),
+                    stats_against_head: DiffStats::default(),
+                }),
+                ctx,
+            );
+        });
+
+        app.read(|ctx| {
+            let cp = current_prompt.as_ref(ctx);
+            assert_eq!(
+                cp.latest_chip_value(&ContextChipKind::ShellGitBranch),
+                Some(&crate::context_chips::ChipValue::Text(
+                    "restored-branch".to_string()
+                )),
+                "仓库恢复后仍应接收元数据更新"
+            );
+            assert!(cp
+                .latest_chip_value(&ContextChipKind::GitDiffStats)
+                .is_some());
         });
     });
 }

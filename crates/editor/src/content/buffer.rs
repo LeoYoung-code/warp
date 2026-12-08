@@ -3599,14 +3599,23 @@ impl Buffer {
     ) -> Vec<CoreEditorAction> {
         let mut editor_action_set = Vec::new();
 
+        // all() 只能携带 Bold，但清除全部样式时需要遍历每一种自定义字重。
+        let strip_all = text_style == TextStyles::all();
         let mut handled_weight = false;
         for style in all::<BufferTextStyle>() {
             let is_weight = style.has_custom_weight();
             if is_weight && handled_weight {
                 continue;
             }
-            if text_style.exact_match_style(&style) {
-                handled_weight |= is_weight;
+            let wants_style = if strip_all && is_weight {
+                true
+            } else {
+                text_style.exact_match_style(&style)
+            };
+            if wants_style {
+                if !strip_all {
+                    handled_weight |= is_weight;
+                }
                 // We only want to unstyle the sub-ranges that has been styled with the target text style.
                 let cursor = self.content.cursor::<CharOffset, BufferSummary>();
                 let mut buffer_cursor = BufferCursor::new(cursor);

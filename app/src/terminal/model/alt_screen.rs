@@ -37,6 +37,9 @@ use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 use warpui::text::SelectionType;
 use warpui::units::Lines;
 
+// 只有应用几乎覆盖整个背景时才跟随其配色，避免把 diff 高亮误作应用背景。
+const MAX_DEFAULT_BACKGROUND_SHARE: f32 = 0.05;
+
 pub struct AltScreen {
     grid_handler: GridHandler,
     // Number of fractional lines that have yet to scroll the alt grid.
@@ -361,8 +364,11 @@ impl AltScreen {
     }
 
     pub fn inferred_bg_color(&self) -> Option<ColorU> {
-        self.bg_color_sampler
-            .lock()
+        let sampler = self.bg_color_sampler.lock();
+        if sampler.default_background_share() > MAX_DEFAULT_BACKGROUND_SHARE {
+            return None;
+        }
+        sampler
             .most_common()
             .filter(|color| !color.is_fully_transparent())
     }

@@ -185,7 +185,10 @@ impl DirectoryWatcher {
                 "[GIT_EVENT_ROUTING] tier=repo-specific path={}",
                 git_path.display()
             );
-            let standardized = StandardizedPath::from_local_canonicalized(git_path).ok();
+            // .git 删除后无法规范化路径，仍需将失效事件传给所属仓库。
+            let standardized = StandardizedPath::from_local_canonicalized(git_path)
+                .ok()
+                .or_else(|| StandardizedPath::try_from_local(git_path).ok());
             if let Some(ref std_path) = standardized {
                 if let Some(repo) = self.find_containing_directory(std_path) {
                     affected.push(repo);

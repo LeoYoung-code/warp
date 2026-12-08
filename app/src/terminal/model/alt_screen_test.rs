@@ -99,3 +99,46 @@ fn test_accumulate_lines_to_scroll() {
     assert_eq!(screen.accumulate_lines_to_scroll(5.0.into_lines()), 4);
     assert_lines_approx_eq!(screen.pending_lines_to_scroll(), 0.9);
 }
+
+fn sample_background_rows(screen: &AltScreen, color: ColorU, rows: usize) {
+    let mut sampler = screen.bg_color_sampler.lock();
+    // 每行取采样步长的整数倍，确保各行对颜色占比的贡献一致。
+    for _ in 0..rows * 80 {
+        sampler.sample(color);
+    }
+}
+
+#[test]
+fn test_inferred_bg_color_ignores_diff_highlights_on_default_background() {
+    let screen = new_alt_screen(default_size());
+    sample_background_rows(&screen, ColorU::new(92, 26, 26, 255), 25);
+    sample_background_rows(&screen, ColorU::new(26, 72, 36, 255), 10);
+    sample_background_rows(&screen, ColorU::transparent_black(), 15);
+
+    assert_eq!(screen.inferred_bg_color(), None);
+}
+
+#[test]
+fn test_inferred_bg_color_preserves_app_painted_background() {
+    let screen = new_alt_screen(default_size());
+    let app_background = ColorU::new(10, 10, 10, 255);
+    sample_background_rows(&screen, app_background, 38);
+    sample_background_rows(&screen, ColorU::new(30, 30, 30, 255), 1);
+    sample_background_rows(&screen, ColorU::transparent_black(), 1);
+
+    assert_eq!(screen.inferred_bg_color(), Some(app_background));
+}
+
+#[test]
+fn test_inferred_bg_color_default_background_share_threshold() {
+    let screen = new_alt_screen(default_size());
+    assert_eq!(screen.inferred_bg_color(), None);
+
+    let app_background = ColorU::new(10, 10, 10, 255);
+    sample_background_rows(&screen, app_background, 19);
+    sample_background_rows(&screen, ColorU::transparent_black(), 1);
+    assert_eq!(screen.inferred_bg_color(), Some(app_background));
+
+    sample_background_rows(&screen, ColorU::transparent_black(), 1);
+    assert_eq!(screen.inferred_bg_color(), None);
+}

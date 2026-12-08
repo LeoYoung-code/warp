@@ -16,6 +16,47 @@ use warp_util::standardized_path::StandardizedPath;
 use warpui::r#async::Timer;
 use warpui::{App, ModelContext, ModelHandle};
 
+#[cfg(feature = "local_fs")]
+#[test]
+fn test_deleted_git_directory_events_still_route_to_own_repository() {
+    VirtualFS::test("deleted_git_routes", |dirs, mut vfs| {
+        stub_git_repository(&mut vfs, "repo");
+        stub_git_repository(&mut vfs, "other_repo");
+        let repo_path =
+            StandardizedPath::from_local_canonicalized(&dirs.tests().join("repo")).unwrap();
+        let other_path =
+            StandardizedPath::from_local_canonicalized(&dirs.tests().join("other_repo")).unwrap();
+
+        App::test((), |mut app| async move {
+            let watcher = app.add_singleton_model(DirectoryWatcher::new_for_testing);
+            let repository = watcher
+                .update(&mut app, |watcher, ctx| {
+                    watcher.add_directory(repo_path.clone(), ctx)
+                })
+                .unwrap();
+            watcher
+                .update(&mut app, |watcher, ctx| {
+                    watcher.add_directory(other_path, ctx)
+                })
+                .unwrap();
+
+            let git_dir = repo_path.to_local_path().unwrap().join(".git");
+            fs::remove_dir_all(&git_dir).unwrap();
+            for path in [
+                git_dir.clone(),
+                git_dir.join("HEAD"),
+                git_dir.join("index.lock"),
+            ] {
+                assert!(!path.exists(), "用已删除路径覆盖规范化失败分支");
+                let affected = watcher.update(&mut app, |watcher, ctx| {
+                    watcher.find_repos_for_git_event(&path, ctx)
+                });
+                assert_eq!(affected, vec![repository.clone()], "{path:?}");
+            }
+        });
+    });
+}
+
 #[test]
 fn test_add_repository_success() {
     VirtualFS::test("add_repo_success", |dirs, mut vfs| {

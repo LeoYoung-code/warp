@@ -1450,6 +1450,16 @@ impl CurrentPrompt {
                             .and_then(|h| h.as_ref(ctx).metadata().cloned());
 
                         let Some(metadata) = metadata else {
+                            // 仓库元数据消失后清除旧值，避免继续显示过期分支和差异。
+                            me.update_chip_value(&ContextChipKind::ShellGitBranch, None);
+                            me.update_chip_value(&ContextChipKind::GitDiffStats, None);
+                            if let Some(state) = me.states.get_mut(&ContextChipKind::ShellGitBranch)
+                            {
+                                if let Some(handle) = state.on_click_generator_handle.take() {
+                                    handle.abort();
+                                }
+                            }
+                            me.update_on_click_value(&ContextChipKind::ShellGitBranch, None);
                             return;
                         };
 

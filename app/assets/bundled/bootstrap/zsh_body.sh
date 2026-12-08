@@ -868,6 +868,19 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
     precmd_functions+=(warp_update_prompt_vars)
   }
 
+  # 仅在 Zap 提示符模式禁用 conda 前缀；尊重 PS1 时恢复用户原值或未设置状态。
+  function warp_sync_conda_changeps1() {
+    if [[ "${WARP_HONOR_PS1:-}" == "1" ]]; then
+      if (( ${+_WARP_USER_CONDA_CHANGEPS1} )); then
+        export CONDA_CHANGEPS1="$_WARP_USER_CONDA_CHANGEPS1"
+      else
+        unset CONDA_CHANGEPS1
+      fi
+    else
+      export CONDA_CHANGEPS1=false
+    fi
+  }
+
   # Switches to PS1 prompt by restoring the prompt/rprompt to their original values and flipping
   # WARP_HONOR_PS1 to "1" (they had originally been unset for the Warp prompt). Resets the prompt,
   # forcing a re-print.
@@ -875,6 +888,7 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
     PROMPT="$SAVED_PROMPT"
     RPROMPT="$SAVED_RPROMPT"
     WARP_HONOR_PS1=1
+    warp_sync_conda_changeps1
 
     warp_update_prompt_vars
     zle .reset-prompt
@@ -889,6 +903,7 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
   # a re-print.
   function warp_change_prompt_modes_to_warp_prompt() {
     WARP_HONOR_PS1=0
+    warp_sync_conda_changeps1
 
     warp_update_prompt_vars
     zle .reset-prompt
@@ -1267,10 +1282,11 @@ esac
 
   WARP_BOOTSTRAPPED=1
 
-  # Unset the prompt environment variable: Warp doesn't render the user's default prompt.
-  # We explicitly unset this for performance optimizations and so that the we can read the
-  # command directly from the command grid without having to parse the prompt.
-  export CONDA_CHANGEPS1=false
+  # 保存用户的 conda 提示符配置，以便在会话内切换提示符模式时恢复。
+  if (( ${+CONDA_CHANGEPS1} )); then
+    typeset -g _WARP_USER_CONDA_CHANGEPS1="$CONDA_CHANGEPS1"
+  fi
+  warp_sync_conda_changeps1
 
   warp_update_prompt_vars
 

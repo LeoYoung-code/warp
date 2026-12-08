@@ -98,6 +98,17 @@ impl ColorSampler {
             .map(|(&color, _)| color)
     }
 
+    /// 默认终端背景在已采样单元格中所占的比例。
+    pub fn default_background_share(&self) -> f32 {
+        let total: usize = self.counts.values().sum();
+        let default_count = self
+            .counts
+            .get(&ColorU::transparent_black())
+            .copied()
+            .unwrap_or_default();
+        default_count as f32 / total.max(1) as f32
+    }
+
     pub fn reset(&mut self) {
         self.counts.clear();
         self.total_samples = 0;

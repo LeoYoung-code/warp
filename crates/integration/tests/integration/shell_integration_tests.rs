@@ -84,6 +84,10 @@ integration_tests! {
     test_color_overrides_in_prompt_dont_crash,
     // Tests zsh-specific behavior with nounset option.
     test_zsh_bootstraps_with_nounset_option,
+    test_zsh_honor_ps1_preserves_conda_changeps1,
+    test_zsh_honor_ps1_respects_disabled_conda_changeps1,
+    test_zsh_honor_ps1_keeps_conda_changeps1_unset,
+    test_zsh_warp_prompt_disables_conda_changeps1,
 
     // Tests of ssh wrapper logic from bootstrap script.
     test_legacy_ssh_into_bash,

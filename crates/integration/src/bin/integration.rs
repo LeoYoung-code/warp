@@ -252,6 +252,10 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_bash_bootstraps_with_prompt_command_array);
     register_test!(test_bash_bootstraps_with_prompt_command_array_that_sets_ps1);
     register_test!(test_zsh_bootstraps_with_nounset_option);
+    register_test!(test_zsh_honor_ps1_preserves_conda_changeps1);
+    register_test!(test_zsh_honor_ps1_respects_disabled_conda_changeps1);
+    register_test!(test_zsh_honor_ps1_keeps_conda_changeps1_unset);
+    register_test!(test_zsh_warp_prompt_disables_conda_changeps1);
     register_test!(test_legacy_ssh_into_bash);
     register_test!(test_legacy_ssh_into_zsh);
     register_test!(test_tmux_ssh_into_bash);

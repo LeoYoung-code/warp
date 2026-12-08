@@ -206,12 +206,18 @@
          local trimmed_arg
          __bp_trim_whitespace trimmed_arg "${1:-}"
 
-         local command trimmed_command
+         local command trimmed_command prompt_function
          for command in "${prompt_command_array[@]:-}"; do
              __bp_trim_whitespace trimmed_command "$command"
              if [[ "$trimmed_command" == "$trimmed_arg" ]]; then
                  return 0
              fi
+             # DEBUG trap 继承到提示符回调的函数体及嵌套调用时，也不能触发用户命令事件。
+             for prompt_function in "${FUNCNAME[@]}"; do
+                 if [[ "$trimmed_command" == "$prompt_function" || "$trimmed_command" == "$prompt_function"[[:space:]]* ]]; then
+                     return 0
+                 fi
+             done
          done
 
          return 1
@@ -259,22 +265,20 @@
              # We're doing something related to displaying the prompt.  Let the
              # prompt set the title instead of me.
              return
-         else
-             # If we're in a subshell, then the prompt won't be re-displayed to put
-             # us back into interactive mode, so let's not set the variable back.
-             # In other words, if you have a subshell like
-             #   (sleep 1; sleep 2)
-             # You want to see the 'sleep 2' as a set_command_title as well.
-             if [[ 0 -eq "${BASH_SUBSHELL:-}" ]]; then
-                 __bp_preexec_interactive_mode=""
-             fi
          fi
 
          if  __bp_in_prompt_command "${BASH_COMMAND:-}"; then
-             # If we're executing something inside our prompt_command then we don't
-             # want to call preexec. Bash prior to 3.1 can't detect this at all :/
-             __bp_preexec_interactive_mode=""
+             # 提示符尾部回调不能消耗下一条用户命令的 preexec 标记。
              return
+         fi
+
+         # If we're in a subshell, then the prompt won't be re-displayed to put
+         # us back into interactive mode, so let's not set the variable back.
+         # In other words, if you have a subshell like
+         #   (sleep 1; sleep 2)
+         # You want to see the 'sleep 2' as a set_command_title as well.
+         if [[ 0 -eq "${BASH_SUBSHELL:-}" ]]; then
+             __bp_preexec_interactive_mode=""
          fi
 
          local this_command

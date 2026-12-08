@@ -286,6 +286,86 @@ PROMPT_COMMAND=('printf "\033]0;TEST_TAB_TITLE\a"' 'echo hello')
             "Assert the user's tab title used",
             "TEST_TAB_TITLE".to_string(),
         ))
+        // 尾部提示符回调不得吞掉下一条命令的 preexec，退出码和输出也必须保持一致。
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "PROMPT_COMMAND+=(':')".to_string(),
+            ExpectedExitStatus::Success,
+            (),
+        ))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "printf 'after_prompt_callback\\n'; (exit 17)".to_string(),
+            ExpectedExitStatus::ExactCode(17.into()),
+            "after_prompt_callback",
+        ))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "printf 'subshell_first '; (printf 'subshell_second\\n'; exit 23)".to_string(),
+            ExpectedExitStatus::ExactCode(23.into()),
+            "subshell_first subshell_second",
+        ))
+}
+
+/// 尊重用户 PS1 时保留 conda 的显式启用值。
+pub fn test_zsh_honor_ps1_preserves_conda_changeps1() -> Builder {
+    zsh_conda_changeps1_test(Some("true"), true)
+}
+
+/// 用户显式禁用 conda 前缀时不能被提示符模式切换覆盖。
+pub fn test_zsh_honor_ps1_respects_disabled_conda_changeps1() -> Builder {
+    zsh_conda_changeps1_test(Some("false"), true)
+}
+
+/// 未设置的 conda 配置须保持未设置，并兼容 nounset。
+pub fn test_zsh_honor_ps1_keeps_conda_changeps1_unset() -> Builder {
+    zsh_conda_changeps1_test(None, true)
+}
+
+/// Zap 提示符禁用 conda 前缀；切换模式后仍可恢复用户配置。
+pub fn test_zsh_warp_prompt_disables_conda_changeps1() -> Builder {
+    zsh_conda_changeps1_test(Some("true"), false)
+}
+
+fn zsh_conda_changeps1_test(user_value: Option<&'static str>, honor_ps1: bool) -> Builder {
+    let original_value = user_value.unwrap_or("UNSET");
+    let initial_value = if honor_ps1 { original_value } else { "false" };
+    new_builder()
+        .set_should_run_test(|| {
+            let (starter, _) = current_shell_starter_and_version();
+            matches!(starter.shell_type(), ShellType::Zsh)
+        })
+        .with_user_defaults(std::collections::HashMap::from([(
+            HonorPS1::storage_key().to_owned(),
+            honor_ps1.to_string(),
+        )]))
+        .with_setup(move |utils| {
+            let dir = utils.test_dir();
+            let command = match user_value {
+                Some(value) => format!("export CONDA_CHANGEPS1={value}"),
+                None => "unset CONDA_CHANGEPS1".to_owned(),
+            };
+            write_rc_files_for_test(&dir, &command, [ShellRcType::Zsh]);
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "print -r -- ${CONDA_CHANGEPS1-UNSET}".to_string(),
+            ExpectedExitStatus::Success,
+            initial_value,
+        ))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "setopt nounset; WARP_HONOR_PS1=1; warp_sync_conda_changeps1; print -r -- ${CONDA_CHANGEPS1-UNSET}".to_string(),
+            ExpectedExitStatus::Success,
+            original_value,
+        ))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "WARP_HONOR_PS1=0; warp_sync_conda_changeps1; print -r -- ${CONDA_CHANGEPS1-UNSET}".to_string(),
+            ExpectedExitStatus::Success,
+            "false",
+        ))
 }
 
 /// Ensures that the zsh bootstrap script's precmd/preexec hooks work correctly when the user
