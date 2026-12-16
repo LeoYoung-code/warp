@@ -888,6 +888,15 @@ fn convert_mcp_tool_call_result(
     }
 
     use api::call_mcp_tool_result::success::{self, result};
+    // 协议暂用文本传递结构化结果，rmcp 可能已经附带完全相同的 JSON 文本。
+    let structured_text = val
+        .structured_content
+        .map(|value| value.to_string())
+        .filter(|json| {
+            !val.content
+                .iter()
+                .any(|item| item.raw.as_text().is_some_and(|text| &text.text == json))
+        });
     api::call_mcp_tool_result::Result::Success(api::call_mcp_tool_result::Success {
         results: val
             .content
@@ -915,6 +924,7 @@ fn convert_mcp_tool_call_result(
                     }
                 }
             })
+            .chain(structured_text.map(|text| result::Result::Text(result::Text { text })))
             .map(|result| success::Result {
                 result: Some(result),
             })

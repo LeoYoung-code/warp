@@ -15,6 +15,7 @@ use crate::{
         available_shells::AvailableShell,
         bootstrap::init_shell_script_for_shell,
         local_tty::docker_sandbox::DockerSandboxShellStarter,
+        model::session::shell_escape_single_quotes,
         shell::{ShellName, ShellType},
         ShellLaunchData,
     },
@@ -590,13 +591,18 @@ fn arguments_for_session_spawning_command(
              *
              * TODO(zheng) Add error handling
              */
+            // 保持 $0 为 bash，避免从 Dock 启动时 Bash 根据 PATH 推断出错误的 $BASH。
+            // 路径在 rcfile 中引用一次，赋值语句再作为外层 printf 的参数引用一次。
+            let escaped_shell_path =
+                shell_escape_single_quotes(resolved_shell_path, ShellType::Bash);
+            let set_bash_var = shell_escape_single_quotes(
+                &format!("BASH='{escaped_shell_path}'"),
+                ShellType::Bash,
+            );
             vec![
                 "-c".to_owned().into(),
-                // Keep this command up-to-date with the one in the bootstrap script
-                // Notice the first level of escaping is the double-brackets in the macro string {{}}
                 format!(
-                    r#"exec -a bash '{}' --rcfile <(echo '{}')"#,
-                    resolved_shell_path,
+                    r#"exec -a bash '{escaped_shell_path}' --rcfile <(printf '%s\n' '{set_bash_var}' '{}')"#,
                     init_shell_script_for_shell(ShellType::Bash, &crate::ASSETS)
                 )
                 .into(),

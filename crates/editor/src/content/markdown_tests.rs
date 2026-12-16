@@ -265,6 +265,40 @@ fn test_apply_formatted_text_delta_append() {
 }
 
 #[test]
+fn test_apply_formatted_text_delta_clears_and_repopulates_document() {
+    App::test((), |mut app| async move {
+        let (buffer, selection) = Buffer::mock_from_markdown(
+            "hello world\n",
+            None,
+            Box::new(|_, _| IndentBehavior::Ignore),
+            &mut app,
+        );
+
+        for markdown in ["", "继续写入"] {
+            let old_formatted = app.read_model(&buffer, |buffer, _| {
+                buffer.range_to_formatted_text(
+                    CharOffset::from(1)..buffer.max_charoffset(),
+                    StyledBlockBoundaryBehavior::Inclusive,
+                )
+            });
+            let delta =
+                compute_formatted_text_delta(old_formatted, parse_markdown(markdown).unwrap());
+            buffer.update(&mut app, |buffer, ctx| {
+                buffer.apply_formatted_text_delta(&delta, selection.clone(), ctx);
+            });
+
+            app.read_model(&buffer, |buffer, _| {
+                assert_eq!(buffer.markdown_unescaped(), markdown);
+                if markdown.is_empty() {
+                    // 清空后仍需保留一个纯文本块标记，供选区和后续写入使用。
+                    assert_eq!(buffer.max_charoffset(), CharOffset::from(1));
+                }
+            });
+        }
+    });
+}
+
+#[test]
 fn test_image_html_serialization() {
     App::test((), |mut app| async move {
         let markdown = "![Alt text](image.png)\n";
