@@ -539,6 +539,11 @@ fn handle_terminal_view_event(
                 ctx.emit(pane_group::Event::ExecuteCommand(event.clone()));
             }
             Event::Exited => {
+                // 自主执行模式由驱动器负责进程终止，保留终端窗格以避免拆窗时序竞态。
+                if AppExecutionMode::as_ref(ctx).is_autonomous() {
+                    return;
+                }
+
                 // If the shell process exited before it successfully bootstrapped,
                 // keep the pane open.  There might be useful information visible
                 // in the output, and if this was the first shell spawned when the

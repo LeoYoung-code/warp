@@ -16,7 +16,7 @@ use crate::ai::{
 use super::agent_view::{AgentViewController, AgentViewEntryOrigin, EnterAgentViewError};
 use ai::project_context::model::ProjectContextModel;
 use parking_lot::FairMutex;
-use warp_core::features::FeatureFlag;
+use warp_core::{execution_mode::AppExecutionMode, features::FeatureFlag};
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use crate::ai::agent::conversation::{AIConversationAutoexecuteMode, ConversationStatus};
@@ -443,6 +443,7 @@ impl BlocklistAIContextModel {
                 // If AgentViewBlockContext is enabled and we're in agent view, track user-executed
                 // blocks for auto-attachment as context.
                 if FeatureFlag::AgentViewBlockContext.is_enabled()
+                    && !AppExecutionMode::as_ref(ctx).is_autonomous()
                     && me.agent_view_controller.as_ref(ctx).is_fullscreen()
                     && !user_block_completed.was_part_of_agent_interaction
                 {
